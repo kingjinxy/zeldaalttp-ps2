@@ -49,6 +49,9 @@ endif
 ifdef ONE_WORLD  # with SHARED_WORLD: only player 1's game runs; the others are viewports (docs/Planning Doc.md, one world)
 PS2_CFLAGS += -DONE_WORLD
 endif
+ifdef HW_DIAG  # a console with no log: start-up stages as solid TV colours, a blinking square, a blue clear (src/ps2/main.c); touch src/ps2/main.c src/ps2/video.c when changing it
+PS2_CFLAGS += -DHW_DIAG
+endif
 ifdef SHARED_CHECK  # with SHARED_WORLD: log world bytes a view pass changes
 PS2_CFLAGS += -DSHARED_CHECK
 endif

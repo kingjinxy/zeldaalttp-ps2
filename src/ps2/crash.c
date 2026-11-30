@@ -12,6 +12,7 @@
 #include <kernel.h>
 #include <ee_debug.h>
 void ps2_log(const char *fmt, ...);
+void ps2_color(unsigned bgr);  // frame.c
 
 static EE_RegFrame s_frame;
 
@@ -21,6 +22,7 @@ static void crash_report(void) {
                                         "reserved instruction", "coprocessor unusable", "overflow",
                                         "trap"};
     int code = (s_frame.cause >> 2) & 31;
+    ps2_color(0x0000FF);
     ps2_log("CRASH: %s at pc=%08X badvaddr=%08X ra=%08X sp=%08X thread %d",
            code < 14 ? CAUSE[code] : "?", (unsigned)s_frame.epc, (unsigned)s_frame.badvaddr,
            (unsigned)s_frame.ra[0], (unsigned)s_frame.sp[0], (int)GetThreadId());

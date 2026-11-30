@@ -1805,3 +1805,24 @@ crashed within seconds of reaching the file select. (PCSX2 stops logging after 5
 `make NONMATCHING=1 AUTO_C=1 src/rom1.o` (the PS2 Makefile doesn't watch the generator). The same idle run for 90 s
 (5400 frames): 0 TLB Misses. `make compare`: OK. Zeros differ from the GBA's open bus values (frame 0 instead of
 garbage): those entities only run an animation counter.
+
+## Step 72: a black screen on the console, with no log: colour stages (2026-11-30)
+
+The first console test (the ELF from a USB drive, one pad) showed a black screen. No serial adapter and no network
+means no log, so the state has to be on the TV. The HAL port solved the same problem in October (libetc_ps2.c:
+`PMODE = 4` switches both read circuits off and `BGCOLOR` then fills the screen), so this reuses it:
+- Always: `ps2_color()` (frame.c). A crash (crash.c) is red, `ps2_fatal` magenta.
+- `HW_DIAG=1` (Makefile.ps2): main.c shows start-up progress as solid colours held 0.6 s each (a stall leaves the last
+  one up): red main entered, yellow TLB mapped, green glue, blue video mode set (the 720p signal is working if this is
+  seen), cyan input, magenta saves, white threads and shared world; then PMODE goes back to gsKit's 0x8046 (read from
+  gsKit_init_screen's disassembly) and the picture comes on. In the loop the clear is dark blue instead of black (frames
+  are presented even if nothing is drawn) and a 12 px square at the top right blinks white/red every 30 frames (the
+  main loop is alive; it stops if the game thread stalls).
+Checked in PCSX2 (HostFs off, empty folder): stages take 4.5 s to the video init, frame 1 at 7 s, then the file select
+in the top-left cell, blue elsewhere and the blinking square. PCSX2 doesn't show the colour stages in its screenshots.
+`build/ps2/zeldaalttp_diag.elf` is that build; `zeldaalttp.elf` is the normal one (with the crash colours).
+How to read the result:
+- black from the start: the ELF didn't start (loader); red then black: stopped in the TLB mapping (a magenta/red screen
+  instead means a fatal/crash there); colours up to green then black: the 720p mode isn't displayed (cable, TV);
+  a colour that stays: a stall in the next step; blue background and no square: presents never started; square
+  blinking: the loop runs.

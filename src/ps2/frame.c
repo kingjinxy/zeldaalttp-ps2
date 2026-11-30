@@ -34,9 +34,18 @@ void ps2_log(const char *fmt, ...)
     sio_puts(buf);
 }
 
+// The state as a solid TV colour with the picture off (GS PMODE, BGCOLOR: 0xBBGGRR), for a console with no log: a crash
+// is red, a fatal error magenta, and main.c's HW_DIAG stages show how far start-up got
+void ps2_color(u32 bgr)
+{
+    *(volatile u64 *)0x12000000 = 4;
+    *(volatile u64 *)0x120000E0 = bgr;
+}
+
 void ps2_fatal(const char *fmt, ...)
 {
     char buf[256];
+    ps2_color(0xFF00FF);
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(buf, sizeof(buf), fmt, ap);

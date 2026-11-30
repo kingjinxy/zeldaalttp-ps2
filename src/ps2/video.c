@@ -72,6 +72,11 @@ static const struct Mode {
 #ifndef VIDEO_MODE
 #define VIDEO_MODE VIDEO_AUTO
 #endif
+#ifdef HW_DIAG  // dark blue behind the screens instead of black (main.c): frames are being presented even when nothing is drawn
+#define DIAG_CLEAR GS_SETREG_RGBAQ(0, 0, 0x40, 0x80, 0)
+#else
+#define DIAG_CLEAR GS_SETREG_RGBAQ(0, 0, 0, 0x80, 0)
+#endif
 // shortcut: set at build time (VIDEO_MODE=0-4) until there's a menu. Auto: 240p for one player; 480p for more, as
 // two players need the height (one above the other).
 int ps2_video_mode = VIDEO_MODE;
@@ -166,7 +171,7 @@ void ps2_video_init(int instances)
     {
         void ps2_gsr_init(GSGLOBAL *gs);
         ps2_gsr_init(sGs);
-        gsKit_clear(sGs, GS_SETREG_RGBAQ(0, 0, 0, 0x80, 0));  // the first frame's buffer (present clears the next ones)
+        gsKit_clear(sGs, DIAG_CLEAR);  // the first frame's buffer (present clears the next ones)
         gsKit_queue_exec(sGs);
     }
 #endif
@@ -405,11 +410,15 @@ void ps2_video_present(int instances)
             gsKit_prim_sprite(sGs, x - 2, y0, x + 2, y0 + 3 * CELL_H, 0, black);
             gsKit_prim_sprite(sGs, x0, y - 2, x0 + 3 * CELL_W, y + 2, 0, black);
         }
+#ifdef HW_DIAG  // a square at the top right, white and red every 30 frames: the main loop is presenting frames
+        gsKit_prim_sprite(sGs, 1262, 4, 1274, 16, 0,
+                          (ps2_frame / 30) & 1 ? GS_SETREG_RGBAQ(0xFF, 0xFF, 0xFF, 0x80, 0) : GS_SETREG_RGBAQ(0xFF, 0, 0, 0x80, 0));
+#endif
         gsKit_queue_exec(sGs);
     }
 #endif
     gsKit_sync_flip(sGs);
-    gsKit_clear(sGs, GS_SETREG_RGBAQ(0, 0, 0, 0x80, 0));
+    gsKit_clear(sGs, DIAG_CLEAR);
     gsKit_queue_exec(sGs);
     sLastEnd = count();
     (void)kx, (void)i;

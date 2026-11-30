@@ -41,6 +41,22 @@ int ps2_shared_try_leave(int instances);
 #endif
 
 extern void *_gp;
+void ps2_color(u32 bgr);  // frame.c
+#ifdef HW_DIAG  // black screen on the console and no log: start-up progress as a solid colour, 0.6 s each; a stall keeps
+                // the last one (red: main entered, yellow: TLB mapped, green: glue, blue: video mode set, cyan: input,
+                // magenta: saves, white: threads and shared world; then the picture is switched on again)
+static void stage(u32 bgr)
+{
+    u32 t0, t;
+    ps2_color(bgr);
+    __asm__ volatile("mfc0 %0, $9" : "=r"(t0));
+    do
+        __asm__ volatile("mfc0 %0, $9" : "=r"(t));
+    while (t - t0 < 180000000u);
+}
+#else
+#define stage(c) ((void)0)
+#endif
 int ps2_main_thread;
 static int sThread[GAMES];
 static u8 sStack[GAMES][STACK_SIZE] __attribute__((aligned(16)));
@@ -61,15 +77,21 @@ int main(void)
 {
     ee_thread_t t;
     int i;
+    stage(0x0000FF);
     ps2_log("zeldaalttp-ps2: start, %d instances", INSTANCES);
     ps2_tlb_map(INSTANCES);
+    stage(0x00FFFF);
     ps2_glue_init();
+    stage(0x00FF00);
     ps2_video_init(INSTANCES);
+    stage(0xFF0000);
     ps2_input_init();
+    stage(0xFFFF00);
     for (i = 0; i < GAMES; i++) {
         ps2_tlb_select(i);
         ps2_save_load(i);
     }
+    stage(0xFF00FF);
     ps2_watch_init();
     ps2_main_thread = GetThreadId();
     ChangeThreadPriority(ps2_main_thread, 64);
@@ -85,6 +107,10 @@ int main(void)
     }
 #ifdef SHARED_WORLD
     ps2_shared_init();
+#endif
+#ifdef HW_DIAG
+    stage(0xFFFFFF);
+    *(volatile u64 *)0x12000000 = 0x8046;  // PMODE as gsKit sets it: the frame buffer is shown again
 #endif
     for (;;) {
 #ifdef SHARED_WORLD  // in a stage the world runs once, in instance 0; the others get a view pass each (shared.c)

@@ -26462,3 +26462,98 @@ No TLB Misses and no errors in 90 s of idle. Next I'm checking the matching buil
 
 - tool `Bash`: Matching-build check, pad mapping and the one-world flow
 
+## Claude
+
+Matching build is OK. Now the walkthrough step, the conversation archive and the commit:
+
+- tool `Bash`: Add the walkthrough step, archive the conversation and commit
+
+- tool `Write`: placeholder
+
+- tool `Bash`: Index the new memory and confirm the ELF path
+
+## Claude
+
+The ELF is self-contained, and I fixed one real-hardware crash before it. The fixed build is `build/ps2/zeldaalttp.elf` (20 MB, rebuilt at 09:47).
+
+I tested by copying the ELF to an empty folder and running it in PCSX2 with its host filesystem turned off. It boots, opens both pads, and sat idle for 90 s (5400 frames) with no errors or TLB Misses. That is the closest check I can do without the console. Nothing has run on the console yet.
+
+**Why it's standalone:**
+- The ROM is inside the ELF (a 6.5 MB segment at 0x01000000), so there are no external files to load.
+- The `host:` files (replay inputs, frame dumps) are optional. Missing ones just log "not found" and the game carries on.
+- **Saves won't persist.** They only go to `host:`, so every boot starts with empty files. That's fine for a spawn test, and a memory-card save is still to do.
+
+**The crash I fixed:** left idle on "Choose a file", the game reads memory at address 0, which holds the GBA's BIOS. mGBA does the same and it's harmless on a GBA, but PCSX2 only logs a "TLB Miss" and a real PS2 would fault. The cause is three background entities with no animation frame pointer. They would have crashed the console about a second and a half after the file-select screen appeared. The replays never saw it because they pressed through that screen quickly. I patched the translator so a pointer outside real memory reads zeros. That's committed as `7256a4b`, and `make compare` is OK.
+
+**For the console test:**
+- **Video:** it only outputs 1280×720 progressive, so you need component cables or an adapter that carries 720p.
+- **Controls:** pad 1 drives the menus, and pads 1 and 2 control Links 1 and 2 in the stage. The multitap isn't implemented. Circle is A, Cross is B, plus L1/R1, Start, Select and the D-pad. The left stick also works as the D-pad.
+- **Menus:** only scripted input has driven them so far, never a hand-played run. File select is player 1 only.
+- **Speed:** expect about 14 fps with eight views. PCSX2's timing may not match the console's.
+- **Logs:** they go out the EE serial port, so without a serial adapter you'll see nothing. A crash will look like a freeze or a black screen.
+- **Risk to watch:** a debug check that reads the GS frame back and compares it with the software renderer runs at frame 1300 and again during the stage-entry window wipe. It's the one part of the debug code I haven't seen run on a real GS. If the console freezes at stage entry, tell me and I'll turn it off for hardware builds.
+
+I added Step 71 to the walkthrough, updated the conversation archive, and saved a note about USB testing.
+
+## User
+
+I tried testing the ELF on real hardware, but I just got a black screen. I only had one controller connected, if that makes a difference
+
+## Claude
+
+A black screen with no logs leaves several possible causes, and I'll check what the other ports learned on this console before guessing. A single pad shouldn't matter: opening port 2 with nothing plugged in doesn't block, and nothing waits for a pad at boot.
+
+- tool `Bash`: Search the other ports' notes for real-hardware video and USB lessons
+
+- tool `Bash`: See which video modes other ports used on the user's console
+
+- tool `Bash`: Read the HAL's colour-state helper and display setup
+
+- tool `Bash`: Check gsKit's PMODE use, the crash handler and the fatal path
+
+- tool `Bash`: Check whether the scratchpad and gsKit source survived
+
+- tool `Bash`: See how the HAL hides and restores the display circuit
+
+- tool `Bash`: Read the HAL's crash-colour convention
+
+- tool `Bash`: Unpack libgskit to find the PMODE value it writes
+
+- tool `Bash`: Find the PMODE write in gsKit_mode_switch
+
+## Claude
+
+I'm working out which PMODE value gsKit writes, so a diagnostic build can restore it after a solid-colour test. The disassembly grep came back empty, so I'm trying again.
+
+- tool `Bash`: List gsInit functions and 0x1200xxxx references
+
+- tool `Bash`: Check the object format and symbols
+
+- tool `Bash`: Disassemble with -D and check sections
+
+- tool `Bash`: Disassemble gsKit_init_screen from the linked ELF
+
+- tool `Bash`: Read the PMODE-related code in gsKit_init_screen
+
+- tool `Bash`: Read Makefile option style and frame.c headers
+
+- tool `Bash`: Add colour stages, fatal/crash colours and the heartbeat square
+
+- tool `Bash`: Build the diagnostic ELF
+
+## Claude
+
+The diagnostic ELF is built. I'm checking it in PCSX2 (empty folder, host filesystem off), screenshotting through the start-up stages:
+
+- tool `Bash`: Run the diagnostic ELF in PCSX2 and sample screenshots through the stages
+
+- tool `Bash`: Sample the screenshots' sizes and colours
+
+- tool `Bash`: Sample screenshot colours safely
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/snaps5/zeldaalttp [?]_zeldaalttp_20261130090115.png
+
+- tool `Bash`: Rebuild the normal ELF and check the matching build
+
+- tool `Bash`: Document the diagnostics, archive the conversation and commit
+
