@@ -286,6 +286,9 @@ void ps2_video_render(int inst)
         }
 #endif
         sFrameRender += count() - t0;
+#ifdef NET_LOG  // on the console: no checks (GS readbacks stall the frame, and host: files fail)
+        return;
+#endif
         for (y = 0; y < 4; y++)  // frames with an HBlank DMA (the window wipes) are checked too, as in the software path
             if ((IO16(0xBA + 12 * y) & 0xB000) == 0xA000 && sHdmaDumps < 24 && n % 4 == 0) {
                 sHdmaDumps++, dump = 1;
