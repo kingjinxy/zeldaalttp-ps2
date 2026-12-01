@@ -18,6 +18,12 @@ src = re.sub(r'\basm\s*\("r\d+"\)', '', src)
 # GCC 2.95's cast-as-lvalue: *((T *)x)++ -> *(*(T **)&(x))++
 src = re.sub(r'\*\(\((\w+\s*\*)\)\s*([\w.\->\[\]]+)\)\+\+', r'*(*(\1*)&(\2))++', src)
 
+# A full-width bitfield (u16 x : 16, 4 bytes for u32) sits at any byte offset in agbcc's layout, odd ones included, and
+# MIPS GCC then does a plain halfword/word access there, which a real EE faults on (PCSX2 doesn't). A packed member keeps
+# the byte offset and gets unaligned-safe accesses.
+src = re.sub(r'\b([us](?:16|32))(\s+\w+)\s*:\s*(?:16|32)\s*;', lambda m: m.group(1) + m.group(2) + ' __attribute__((packed));'
+             if m.group(1)[1:] == m.group(0).split(':')[1].strip().rstrip(';').strip() else m.group(0), src)
+
 # walk the text, matching braces of struct/union bodies
 stack, res, pos = [], [], 0
 tok = re.compile(r'\b(?:struct|union)\b(?:\s+\w+)?\s*\{|\{|\}|"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|//[^\n]*|/\*.*?\*/', re.S)
