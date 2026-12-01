@@ -21,7 +21,7 @@
 #define PHYS_ROM 0x01000000u
 #define PHYS_EEPROM 0x017F0000u
 #define PHYS_LIVE 0x01800000u
-#define SAVED(i) ((u8 *)(0x80000000u + 0x01900000u + (u32)(i) * 0x80000u))  // kseg0: cached, unmapped
+#define SAVED(i) ((u8 *)(0x01900000u + (u32)(i) * 0x80000u))  // plain RAM (the kernel maps it cached; kseg0 is an address error in user mode on a real PS2)
 
 void ps2_fatal(const char *fmt, ...);
 void ps2_log(const char *fmt, ...);

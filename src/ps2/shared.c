@@ -15,7 +15,7 @@
 #include "overlay_ranges.h"
 
 #define NOVERLAY (sizeof(sOverlay) / sizeof(sOverlay[0]))
-#define SAVED(i) ((u8 *)(0x80000000u + 0x01900000u + (u32)(i) * 0x80000u))  // kseg0, as tlb.c
+#define SAVED(i) ((u8 *)(0x01900000u + (u32)(i) * 0x80000u))  // as tlb.c
 #define LIVE_SIZE 0x78000u
 
 void ps2_log(const char *fmt, ...);
