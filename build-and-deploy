@@ -1,0 +1,39 @@
+#!/bin/bash
+# Builds the PS2 ELF with the log over the network (NET_LOG=1; HW_DIAG=1 with --diag), puts it on a disc image
+# (build/ps2/zelda_ps2.iso), and serves it to the console with Neutrino over UDPFS, as the other ports do.
+#   ./build-and-deploy [--diag] [--no-build]
+# Once: copy build/ps2/usb/neutrino_zelda to the USB stick next to the other ports' Neutrino folders, and start it from
+# uLaunchELF. After a new build: power-cycle the console (or restart Neutrino) to load the new image.
+# The server and log receiver are the HAL's and are shared with the other ports (one server, ~/ps2serve); the console
+# log goes to ~/ps2serve/ps2.log (build/ps2/ps2.log links to it).
+set -e
+cd "$(dirname "$0")"
+DIAG=; BUILD=1
+for a in "$@"; do case "$a" in --diag) DIAG=HW_DIAG=1 ;; --no-build) BUILD=0 ;; *) echo "unknown option $a"; exit 1 ;; esac; done
+HAL=$(realpath "${MGS_HAL:-../psx-to-ps2-HAL}")
+NEUTRINO=~/ps2tools/neutrino_v1.8.0
+SERVE=~/ps2serve
+B=build/ps2
+F="INSTANCES=8 SHARED_WORLD=1 ONE_WORLD=1 SCREENS=8 GS_RENDER=1 WIDE_VIEW=1 NET_LOG=1 $DIAG"
+mkdir -p "$SERVE" $B
+if [ "$BUILD" = 1 ]; then
+    echo "== building"
+    touch src/ps2/main.c src/ps2/frame.c src/ps2/video.c src/ps2/tlb.c
+    # shellcheck disable=SC2086
+    systemd-run --user --scope -q -p MemoryMax=6G make -f Makefile.ps2 $F -j8 elf 2>&1 | grep -E ' error|Error ' && exit 1
+fi
+printf 'BOOT2 = cdrom0:\\ZELDA.ELF;1\r\nVER = 1.00\r\nVMODE = NTSC\r\n' > $B/SYSTEM.CNF
+python3 "$HAL/tools/mkiso.py" $B/zelda_ps2.iso.tmp ZELDAPS2 "SYSTEM.CNF;1=$B/SYSTEM.CNF" "ZELDA.ELF;1=$B/zeldaalttp.elf"
+mv $B/zelda_ps2.iso.tmp $B/zelda_ps2.iso
+ln -sfn "$(realpath $B/zelda_ps2.iso)" "$SERVE/zelda_ps2.iso"
+touch "$SERVE/ps2.log"; ln -sfn "$SERVE/ps2.log" $B/ps2.log
+U=$B/usb/neutrino_zelda
+if [ ! -d $U ]; then
+    mkdir -p $B/usb; cp -r $NEUTRINO $U; rm -rf $U/udpfs_server
+    sed -i 's|^default_dvd = .*|default_dvd = "udpfs:zelda_ps2.iso"|; s|^default_bsd = .*|default_bsd = "udpfs"|' $U/config/system.toml
+    echo "== made $U: copy it to the USB stick"
+fi
+running() { pgrep -f "$HAL/tools/$1" > /dev/null; }
+running udpfs_serve.py || { nohup python3 -u "$HAL/tools/udpfs_serve.py" --root "$SERVE" > "$SERVE/udpfs_server.log" 2>&1 & echo "== UDPFS server started"; }
+running ps2_log.py || { nohup python3 -u "$HAL/tools/ps2_log.py" --log "$SERVE/ps2.log" >> "$SERVE/ps2_log.out" 2>&1 & echo "== log receiver started"; }
+echo "== ready: start neutrino_zelda on the PS2; the log is $B/ps2.log"

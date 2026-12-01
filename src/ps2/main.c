@@ -42,6 +42,7 @@ int ps2_shared_try_leave(int instances);
 
 extern void *_gp;
 void ps2_color(u32 bgr);  // frame.c
+void ps2_net_log_init(void);
 #ifdef HW_DIAG  // black screen on the console and no log: start-up progress as a solid colour, 0.6 s each; a stall keeps
                 // the last one (red: main entered, yellow: TLB mapped, green: glue, blue: video mode set, cyan: input,
                 // magenta: saves, white: threads and shared world; then the picture is switched on again)
@@ -77,6 +78,7 @@ int main(void)
 {
     ee_thread_t t;
     int i;
+    ps2_net_log_init();
     stage(0x0000FF);
     ps2_log("zeldaalttp-ps2: start, %d instances", INSTANCES);
     ps2_tlb_map(INSTANCES);

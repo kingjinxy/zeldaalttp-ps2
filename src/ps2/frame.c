@@ -6,6 +6,7 @@
 #include <sio.h>
 #include <stdarg.h>
 #include <stdio.h>
+extern void *_gp;
 
 volatile u32 ps2_ring[1 + 3 * 1024];  // the trace ring (include/gstate.h GSTATE_TRACE): count, then (address, sp, lr)
 u32 ps2_gstate_min_sp = 0xFFFFFFFFu;  // the lowest global-state sp seen
@@ -24,6 +25,66 @@ extern u32 ps2_frame;
 extern u32 ps2_io_reads, ps2_io_last;
 #define sFrame ps2_frame
 
+#ifdef NET_LOG  // the console without a serial cable: the text goes to the IOP's tty, which Neutrino's ministack sends as
+                // UDP to tools/port/ps2_log.py (HAL). The RPC waits for the IOP, so only a thread of its own does it
+                // (a write here only copies into a ring; a full ring drops the line): nothing in the game waits.
+#include <string.h>
+#include <unistd.h>
+#include <delaythread.h>
+#define NRING 65536  // a power of two
+static char sNetRing[NRING];
+static volatile u32 sNetIn, sNetOut;
+static u8 sNetStack[8192] __attribute__((aligned(16)));
+
+static void net_put(const char *s)
+{
+    u32 n = strlen(s), at = sNetIn & (NRING - 1);
+    int was = DIntr();
+    if (NRING - (sNetIn - sNetOut) >= n + 1) {
+        u32 i;
+        for (i = 0; i < n; i++)
+            sNetRing[(at + i) & (NRING - 1)] = s[i];
+        sNetRing[(at + n) & (NRING - 1)] = '\n';
+        sNetIn += n + 1;
+    }
+    if (was)
+        EIntr();
+}
+
+static void net_thread(void *arg)
+{
+    char line[256];
+    for (;;) {
+        u32 n = 0;
+        while (sNetOut != sNetIn && n < sizeof(line)) {
+            char c = sNetRing[sNetOut & (NRING - 1)];
+            sNetOut++;
+            line[n++] = c;
+            if (c == '\n')
+                break;
+        }
+        if (n)
+            write(1, line, n);
+        else
+            DelayThread(5000);
+    }
+}
+
+void ps2_net_log_init(void)
+{
+    ee_thread_t t;
+    memset(&t, 0, sizeof(t));
+    t.func = (void *)net_thread;
+    t.stack = sNetStack;
+    t.stack_size = sizeof(sNetStack);
+    t.gp_reg = &_gp;
+    t.initial_priority = 120;  // behind the game
+    StartThread(CreateThread(&t), 0);
+}
+#else
+void ps2_net_log_init(void) {}
+#endif
+
 void ps2_log(const char *fmt, ...)
 {
     char buf[256];
@@ -32,6 +93,9 @@ void ps2_log(const char *fmt, ...)
     vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
     sio_puts(buf);
+#ifdef NET_LOG
+    net_put(buf);
+#endif
 }
 
 // The state as a solid TV colour with the picture off (GS PMODE, BGCOLOR: 0xBBGGRR), for a console with no log: a crash
