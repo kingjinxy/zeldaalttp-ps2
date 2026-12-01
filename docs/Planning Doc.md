@@ -393,6 +393,33 @@ riskiest); PCSX2 most likely ignores SYNCH/SYNCV changes (test on hardware only)
 makes it exact. Simpler alternative with no register changes: keep 59.94 Hz and skip showing one game frame every
 4.6 s (works in PCSX2 too; a visible hitch while scrolling). If taken: start with 480p as a build option.
 
+## Planned, later: a Nintendo Switch homebrew port (user, 2026-12-01)
+
+An addition to the PS2 port, not a replacement: the PS2 build and its matching/compare checks must not change. Nothing is
+started; this waits until the PS2 port is through its current phase (Links 5-8 with their own sprites and palettes, the
+8-player frame rate, multitap), because the memory change below touches almost every file.
+
+- **Target:** a `.nro` (devkitPro: devkitA64 + libnx) run from the Homebrew Menu on a console with custom firmware, and
+  testable in a Switch emulator on the PC. The player supplies the ROM (read from the SD card), as on the PS2.
+- **Carries over:** the decompiled C and the generated global-state C, the vendored mGBA software renderer (first renderer),
+  and the glue (BIOS, I/O registers, saves, link exchange).
+- **Rewritten:** the platform layer (the `src/ps2/` files for video, input, frame pacing, crash handling, memory mapping, GS
+  rendering and saves) as libnx calls, and a GPU renderer (OpenGL or deko3d) in place of the GS one. libnx's `hid` handles up
+  to 8 controllers, so 8 players need no multitap. The A57 is far faster than the EE, so the 8-player frame cost (about 16.6 M
+  EE cycles against a 4.9 M budget on the PS2) should not be a problem there.
+- **The hard problem: pointers and the GBA address map.** The port relies on 32-bit pointers in the game's structs and on
+  the GBA's addresses being real addresses (the PS2 maps them with TLB entries). A Horizon user program is 64-bit: struct
+  layouts and the ARM asm's offsets break, and it cannot set TLB entries. Options: (a) pointers in the game's structs become
+  32-bit GBA addresses and each dereference goes through a base-plus-offset macro (the realistic one: the generated
+  global-state code already goes through `R32(...)`-style macros, but all the hand-written C is not); (b) a 32-bit ARM build
+  (libnx doesn't support it); (c) an interpreter for the original ARM code (defeats the decomp). Not tested.
+- **Keeping the PS2 port unchanged:** the memory accesses go through macros that expand to today's plain dereferences on the
+  GBA and PS2 builds, and to base-plus-offset on the Switch (`PLATFORM_SWITCH`); the structs' 32-bit pointers are likewise a
+  platform choice. `make compare` and the PS2 session replay are checked at each step.
+- **Order of work:** (1) prove the base-plus-offset memory model on the PC build; (2) the Switch platform layer with the mGBA
+  renderer; (3) controllers and 8 players; (4) a GPU renderer, with the grid options compared on 2026-11-30 (3:2 pictures at
+  1.5x on 720p and 2.25x on 1080p, or stretched to fill the cell; nearest 4x then bilinear).
+
 ## Open decisions
 - Decided (2026-11-16): automatic Thumb-to-C translation for the not-yet-decompiled functions, so Phase 3
   starts now; decomp replaces it function by function.
