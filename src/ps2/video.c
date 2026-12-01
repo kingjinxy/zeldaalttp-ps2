@@ -395,6 +395,13 @@ void ps2_video_present(int instances)
     if (sLastEnd)  // the game's share of this frame: everything since the last present but drawing (memory switches too)
         sOtherCycles += count() - sLastEnd - sFrameRender;
     sRenderCycles += sFrameRender, sFrameRender = 0;
+    if (n % 600 == 0) {  // the real frame rate over the last 600 frames (the console's log arrives in bursts: its times mean nothing)
+        static u32 sT600;
+        u32 t = count();
+        if (sT600)
+            ps2_log("rate: %u milli-fps (60000 = 60 fps)", (u32)((u64)600 * 294912000u / ((t - sT600) / 1000)));
+        sT600 = t;
+    }
     if (n % 600 == 0)  // every 10 s, averaged over the last 60 frames (EE cycles; 4.9 M per 60 Hz frame)
         ps2_log("cost: render %u cycles/frame (all screens), game %u cycles/frame (all instances, of which memory switches %u) of 4915200",
                 sRenderCycles / 60, sOtherCycles / 60, ps2_switch_cycles / 60);
