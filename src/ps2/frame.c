@@ -78,7 +78,7 @@ void ps2_net_log_init(void)
     t.stack = sNetStack;
     t.stack_size = sizeof(sNetStack);
     t.gp_reg = &_gp;
-    t.initial_priority = 120;  // behind the game
+    t.initial_priority = 8;  // ahead of the game (its threads never sleep in the 8-player stage); it only copies a line and waits for the IOP
     StartThread(CreateThread(&t), 0);
 }
 #else
