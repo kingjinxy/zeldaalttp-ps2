@@ -387,20 +387,26 @@ static void screen_rect(int i, int *x, int *y, int *w, int *h)
 // show every instance's screen; wait for vsync
 extern u32 ps2_switch_cycles;  // tlb.c
 
+static u64 sTotal;
+
 void ps2_video_present(int instances)
 {
     int i;
     u32 n = ps2_frame + 1;
     float kx = (float)sMode->fbw / sMode->aw;  // square pixels to buffer pixels (16:9: 640 of 854)
+    {  // cycles since the last present, summed in 64 bits (the 32-bit counter wraps every 14.5 s)
+        static u32 sPrev;
+        u32 t = count();
+        sTotal += t - sPrev, sPrev = t;
+    }
     if (sLastEnd)  // the game's share of this frame: everything since the last present but drawing (memory switches too)
         sOtherCycles += count() - sLastEnd - sFrameRender;
     sRenderCycles += sFrameRender, sFrameRender = 0;
     if (n % 600 == 0) {  // the real frame rate over the last 600 frames (the console's log arrives in bursts: its times mean nothing)
-        static u32 sT600;
-        u32 t = count();
+        static u64 sT600;
         if (sT600)
-            ps2_log("rate: %u milli-fps (60000 = 60 fps)", (u32)((u64)600 * 294912000u / ((t - sT600) / 1000)));
-        sT600 = t;
+            ps2_log("rate: %u milli-fps (60000 = 60 fps)", (u32)((u64)600 * 294912000u / ((sTotal - sT600) / 1000)));
+        sT600 = sTotal;
     }
     if (n % 600 == 0)  // every 10 s, averaged over the last 60 frames (EE cycles; 4.9 M per 60 Hz frame)
         ps2_log("cost: render %u cycles/frame (all screens), game %u cycles/frame (all instances, of which memory switches %u) of 4915200",
