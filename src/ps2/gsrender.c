@@ -50,6 +50,9 @@ static int sBand[4];      // x0, x1, y0, y1 of the scissor rectangle being drawn
 static int sDropped;
 static u64 *sTag;         // the open REGLIST tag (count in NLOOP)
 
+u32 ps2_gsr_prof[6];  // EE cycles per frame, summed over the screens: tile upload (convert, send), draw list build, draw send+wait
+static u32 pcount(void) { u32 c; __asm__ volatile("mfc0 %0, $9" : "=r"(c)); return c; }
+
 static void send(u64 *buf, u64 *end)
 {
     u32 qwc = (end - buf) / 2;
@@ -160,6 +163,7 @@ static void upload(void)
     *p++ = 0;
     d = (u32 *)p;
     // tile t (32 bytes, 8 rows of 4) to (t % 32 * 8, t / 32 * 8): a texture row is 128 bytes (32 words)
+    u32 t0 = pcount();
     for (t = 0; t < 3072; t++) {
         u32 *o = d + (t / 32) * 256 + t % 32, any = 0;
         for (r = 0; r < 8; r++)
@@ -172,7 +176,10 @@ static void upload(void)
     *p++ = GIF_TAG(1, 1, 0, 0, GSKIT_GIF_FLG_PACKED, 1);
     *p++ = GIF_AD;
     *p++ = 0, *p++ = GS_TEXFLUSH;
+    ps2_gsr_prof[0] += pcount() - t0;
+    t0 = pcount();
     send(sUpload, p);
+    ps2_gsr_prof[1] += pcount() - t0;
 }
 
 // CLD 4: load the CLUT only when CBP differs from the last one loaded (consecutive tiles mostly share a palette).
@@ -469,8 +476,8 @@ static void draw_objs(int prio)
     close_list();
 }
 
-static void draw_bg_fn(int b) { draw_bg(b); }
-static void draw_obj_fn(int prio) { draw_objs(prio); }
+static void draw_bg_fn(int b) { u32 t = pcount(); draw_bg(b); ps2_gsr_prof[4] += pcount() - t; }
+static void draw_obj_fn(int prio) { u32 t = pcount(); draw_objs(prio); ps2_gsr_prof[5] += pcount() - t; }
 
 // brighten/darken where the effects bit is on: a rectangle blended over what's there (every layer a first target
 // only: the game's fades; see the file comment)
@@ -531,8 +538,10 @@ void ps2_gsr_draw(u32 fb, int fbw, int x, int y, int w, int h)
     u16 bd = PAL[0];
     sDispcnt = IO16(0), sWin0V = IO16(0x44), sWinIn = IO16(0x48) & 0x3F, sWinOut = IO16(0x4A) & 0x3F;
     sBldcnt = IO16(0x50), sBldy = IO16(0x54) & 0x1F;
+    u32 t0;
     win0h_lines();
     upload();
+    t0 = pcount();
     sP = sDraw, sTag = NULL, sDropped = 0;
     sFbp = fb / 8192, sTBW = fbw;
     sPx = x, sPy = y, sKx = (w * 256 + sVW / 2) / sVW, sKy = (h * 256 + sVH / 2) / sVH;
@@ -599,7 +608,10 @@ void ps2_gsr_draw(u32 fb, int fbw, int x, int y, int w, int h)
         if (logged++ < 8)
             ps2_log("gsrender: draw packet full, %d tiles dropped", sDropped);
     }
+    ps2_gsr_prof[2] += pcount() - t0;
+    t0 = pcount();
     send(sDraw, sP);
+    ps2_gsr_prof[3] += pcount() - t0;
 }
 
 // ---- readback of a render target (from tp-ps2's gs.c, itself from psx-to-ps2-HAL's gpu_gs.c) --------------------------

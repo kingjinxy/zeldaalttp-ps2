@@ -1846,3 +1846,28 @@ got it going:
 State: 8 Links in one stage run on the console at 720p, laggy as expected (the log's cost lines show the EE at about
 1.1M of 4.9M cycles per frame for rendering). The debug GS readbacks (`host:/frame_p0_*_gs.ppm`, failing opens) still
 run there.
+
+## Step 74: why the 8-player stage runs at 15 fps (2026-12-01)
+
+Reproduced in PCSX2 (OpenGL), no console needed. **Reaching the stage:** the old two-player session replay can't (its
+lobby needs a real link partner); a short script does it in one-world mode: name entry (Down x5, Right x3, A on END),
+file A, Right to Four Swords, then A pulses every 40 game frames through the Multi-Pak message and the story intro to the
+first stage (about 4.5 minutes of wall time). The script is written for mGBA first (`tools/mgba_run --players 1
+--shot`, quick to iterate), then converted with `--gameframes` and `tools/ps2/to_gameframes.py` into
+`build/ps2/replay_p1.inputs` and `replay.lag`. (A first wrong turn: `--shot` frames show the menus, but past the Multi-Pak
+message mGBA needs real link partners, so the rest is only testable on the PS2 side.)
+
+**Result (the console's numbers reproduce):** before the stage 60 fps; in the shared 8-player world a steady 15 fps, one
+frame per four VBlanks. Per frame, EE cycles (budget 4.9 M): rendering 11.7 M, game 3.3 M. (A dump hack I turned on while
+testing showed 9.9 M "game" in the windows it fired in, and an early reading of the console's cost lines made it look like a
+stage-load spike: neither; the 15 fps is steady.) The new log lines split the rendering: tile upload convert 2.3 M,
+upload send 0.12 M, draw-list build 9.0 M, draw send and wait 0.17 M. Of the draw build **backgrounds are 8.2 M and sprites
+0.4 M**. So the GS is not the limit: the EE spends the time building one textured-sprite packet per 8x8 background tile,
+about 5,000 tiles a screen for the wide view, on each of the 8 screens (each screen's draw also reconverts and resends the
+96 KB tile set).
+
+**Options (not done):** (1) skip the tile-set upload and conversion when the tiles and palettes are unchanged since the
+last screen (about 2.4 M, small change). (2) Cut the per-tile cost (about 200 cycles: fixed-point xyz and TEX0 hoisted per
+row; maybe half of 8.2 M). (3) Build each room layer's tile packets once per frame in room coordinates and send them for
+every screen with only GS XYOFFSET and the scissor changed (about 7 M saved; the visible-tile ranges and the blending,
+window and room-check paths in `gsrender.c` need care). (4) the game's own 3.3 M per frame: not looked at.

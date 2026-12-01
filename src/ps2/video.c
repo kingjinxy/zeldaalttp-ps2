@@ -411,6 +411,16 @@ void ps2_video_present(int instances)
     if (n % 600 == 0)  // every 10 s, averaged over the last 60 frames (EE cycles; 4.9 M per 60 Hz frame)
         ps2_log("cost: render %u cycles/frame (all screens), game %u cycles/frame (all instances, of which memory switches %u) of 4915200",
                 sRenderCycles / 60, sOtherCycles / 60, ps2_switch_cycles / 60);
+    if (n % 600 == 0) {
+        extern u32 ps2_gsr_prof[6];
+        ps2_log("backgrounds %u, sprites %u of the draw build", ps2_gsr_prof[4] / 60, ps2_gsr_prof[5] / 60);
+        ps2_log("render split (cycles/frame): upload convert %u, upload send %u, draw build %u, draw send+wait %u",
+                ps2_gsr_prof[0] / 60, ps2_gsr_prof[1] / 60, ps2_gsr_prof[2] / 60, ps2_gsr_prof[3] / 60);
+    }
+    if (n % 600 == 540) {
+        extern u32 ps2_gsr_prof[6];
+        ps2_gsr_prof[0] = ps2_gsr_prof[1] = ps2_gsr_prof[2] = ps2_gsr_prof[3] = ps2_gsr_prof[4] = ps2_gsr_prof[5] = 0;
+    }
     if (n % 600 == 540)
         sRenderCycles = sOtherCycles = ps2_switch_cycles = 0;
     FlushCache(0);
