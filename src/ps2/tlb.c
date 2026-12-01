@@ -24,6 +24,12 @@
 
 void ps2_fatal(const char *fmt, ...);
 void ps2_log(const char *fmt, ...);
+void ps2_color(unsigned bgr);
+#ifdef HW_DIAG  // a stage colour inside the mapping (main.c): 0.4 s, a stall keeps it
+#define STAGE(c) do { u32 t0_, t_; ps2_color(c); __asm__ volatile("mfc0 %0, $9" : "=r"(t0_)); do __asm__ volatile("mfc0 %0, $9" : "=r"(t_)); while (t_ - t0_ < 120000000u); } while (0)
+#else
+#define STAGE(c) ((void)0)
+#endif
 
 int ps2_cur_instance = -1;
 
@@ -87,10 +93,13 @@ void ps2_tlb_map(int instances)
     map(0x08000000, 0x007FE000, PHYS_ROM, PHYS_ROM + 0x400000);  // 2 x 4 MB, shared
     map(0x0DFFE000, 0x00000000, PHYS_EEPROM, PHYS_EEPROM + 0x1000);
     map(0x0D000000, 0x00000000, PHYS_EEPROM, PHYS_EEPROM + 0x1000);  // the window's other end, same page
+    STAGE(0x808080);  // grey: the first three entries set
     memset((void *)0x0DFFE000, 0xFF, 0x2000);
+    STAGE(0x00FF80);  // the EEPROM page is writable
     for (r = 0; r < NREGIONS; r++)
         if (sRegions[r].mask != NOMAP)
             map(sRegions[r].va, sRegions[r].mask, PHYS_LIVE + sRegions[r].even, PHYS_LIVE + sRegions[r].odd);
+    STAGE(0xFF0080);  // all entries set
     for (i = 0; i < instances; i++) {  // each instance starts zeroed (the GBA's crt0 clears RAM too)
         memset(SAVED(i), 0, 0x80000);
         *(volatile u16 *)(SAVED(i) + 0x48130) = 0x03FF;  // KEYINPUT is active low: no buttons held (input.c sets it)

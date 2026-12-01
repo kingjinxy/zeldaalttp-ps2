@@ -16,13 +16,38 @@ void ps2_color(unsigned bgr);  // frame.c
 
 static EE_RegFrame s_frame;
 
+// No log on the console: the crash as TV colours, repeated forever. A marker colour (orange: cause, yellow: pc,
+// cyan: bad address), then the 32 bits of the word, most significant first, each a black gap and 0.5 s of white (1) or
+// dark blue (0).
+static void crash_wait(u32 cycles) {
+    u32 t0, t;
+    __asm__ volatile("mfc0 %0, $9" : "=r"(t0));
+    do
+        __asm__ volatile("mfc0 %0, $9" : "=r"(t));
+    while (t - t0 < cycles);
+}
+
+static void crash_word(u32 marker, u32 w) {
+    int i;
+    ps2_color(marker);
+    crash_wait(900000000u);
+    for (i = 31; i >= 0; i--) {
+        ps2_color(0);
+        crash_wait(150000000u);
+        ps2_color((w >> i) & 1 ? 0xFFFFFF : 0x800000);
+        crash_wait(300000000u);
+    }
+    ps2_color(0);
+    crash_wait(300000000u);
+}
+
 static void crash_report(void) {
     static const char* const CAUSE[] = {"int", "TLB mod", "TLB load", "TLB store", "addr load",
                                         "addr store", "bus ifetch", "bus data", "syscall", "break",
                                         "reserved instruction", "coprocessor unusable", "overflow",
                                         "trap"};
     int code = (s_frame.cause >> 2) & 31;
-    ps2_color(0x0000FF);
+    ps2_color(0x0080FF);
     ps2_log("CRASH: %s at pc=%08X badvaddr=%08X ra=%08X sp=%08X thread %d",
            code < 14 ? CAUSE[code] : "?", (unsigned)s_frame.epc, (unsigned)s_frame.badvaddr,
            (unsigned)s_frame.ra[0], (unsigned)s_frame.sp[0], (int)GetThreadId());
@@ -30,7 +55,9 @@ static void crash_report(void) {
            (unsigned)s_frame.a1[0], (unsigned)s_frame.a2[0], (unsigned)s_frame.a3[0],
            (unsigned)s_frame.v0[0], (unsigned)s_frame.v1[0]);
     for (;;) {
-        SleepThread();
+        crash_word(0x0080FF, code);
+        crash_word(0x00FFFF, s_frame.epc);
+        crash_word(0xFFFF00, s_frame.badvaddr);
     }
 }
 
