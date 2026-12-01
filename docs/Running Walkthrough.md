@@ -1826,3 +1826,23 @@ How to read the result:
   instead means a fatal/crash there); colours up to green then black: the 720p mode isn't displayed (cable, TV);
   a colour that stays: a stall in the next step; blue background and no square: presents never started; square
   blinking: the loop runs.
+
+## Step 73: first run on the console, over the network (2026-11-30)
+
+The USB-stick ELF gave a black screen, then (HW_DIAG) a red one: no log, so a crash and a stall looked alike. Two changes
+got it going:
+
+- **Remote tooling** (`./build-and-deploy`, `NET_LOG=1`): the ELF goes on a disc image (HAL `mkiso.py`, SYSTEM.CNF
+  BOOT2 = cdrom0:\ZELDA.ELF;1), `~/ps2serve/zelda_ps2.iso` links to it, and the HAL's UDPFS server serves it to Neutrino
+  (`build/ps2/usb/neutrino_zelda`, default_dvd = udpfs:zelda_ps2.iso). `ps2_log` also copies into a ring that a thread of
+  its own writes to fd 1 (the IOP tty, which ministack sends as UDP to the HAL's log receiver: `~/ps2serve/ps2.log`).
+  First version logged nothing: that thread is behind `main`, which busy-waited (the HW_DIAG stages and the crash blink
+  now sleep).
+- **Crashes found in the log, one per run** (PCSX2 tolerates all of these, a real EE faults): instance copies addressed
+  through kseg0 (0x81900000: now plain 0x01900000); BIOS CpuSet with an odd source (now aligned like the GBA BIOS);
+  full-width bitfields (`u16 x : 16` at an odd byte offset: `tools/ps2/struct_align.py` makes them packed members).
+  The last one was also a wrong-offset bug: the old MIPS code wrote byte 7, the ARM original writes halfword 8.
+
+State: 8 Links in one stage run on the console at 720p, laggy as expected (the log's cost lines show the EE at about
+1.1M of 4.9M cycles per frame for rendering). The debug GS readbacks (`host:/frame_p0_*_gs.ppm`, failing opens) still
+run there.

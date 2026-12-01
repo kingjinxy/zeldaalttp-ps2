@@ -26557,3 +26557,449 @@ The diagnostic ELF is built. I'm checking it in PCSX2 (empty folder, host filesy
 
 - tool `Bash`: Document the diagnostics, archive the conversation and commit
 
+## Claude
+
+The single controller isn't the cause: opening the second pad port with nothing plugged in doesn't block, and nothing waits for a pad at boot. I can't tell the real cause from here, so I built a diagnostic ELF that shows start-up progress as solid screen colours. The picture will tell us how far the game gets.
+
+**Run `build/ps2/zeldaalttp_diag.elf`.** It uses the technique the PSX-to-PS2 HAL port used for its own black-screen hangs on your console. Each stage fills the screen with a colour for about 0.6 s, and if the game stalls the last colour stays up.
+
+| Stage reached | Colour |
+|---|---|
+| program started | red |
+| memory mapping done | yellow |
+| glue init done | green |
+| 720p video mode set | blue |
+| controllers | cyan |
+| save loading | magenta |
+| game threads started | white |
+
+After white the game picture comes on. In PCSX2 it looks like this:
+- **Background:** dark blue instead of black.
+- **File select:** it shows in the top-left cell.
+- **Square:** a small square in the top-right corner blinks white and red about every half second. If it blinks, the main loop is running. If it freezes, the game thread has stalled.
+
+Red or magenta that stays up means a crash or fatal error, and this now happens in the normal ELF too.
+
+**What you see tells us:**
+- **Black from the start:** the ELF never started. That would point at the USB launcher or the ELF's layout (a 6.5 MB segment at 0x01000000), and I'd then try a different way to boot it.
+- **Colours up to green, then black:** your TV or cable isn't showing the 720p signal. It's my leading guess, because this build only outputs 1280×720.
+- **A colour that stays on screen:** the game stalled in the next step.
+- **Dark-blue background but no blinking square:** frames never started presenting.
+- **The square blinks, but you see no game picture:** it's a rendering problem on the real GS.
+
+I tested the diagnostic ELF in PCSX2 (empty folder, no host files): it boots, and the stages, background and square all work. PCSX2's screenshots don't show the colour stages, so those are untested until the console.
+
+Please tell me what connection you use (component, HDMI adapter or something else), your TV or capture device, and what you see with the diagnostic ELF. If it's not component, I'll add a 480p or 480i layout.
+
+I committed this as `16ae04f`. `make compare` is OK, and Step 72 of the walkthrough has the table above.
+
+## User
+
+This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.
+
+<system-reminder>
+<tools-used-before-summary>Bash, Edit, PushNotification, Read, SendUserFile, TaskStop, ToolSearch, Write</tools-used-before-summary>
+</system-reminder>
+Summary:
+1. Primary Request and Intent:
+   Requests this segment, in order:
+   - Draw the 4-pixel black borders between the 3x3 cells in game, then diagnose the rendering issues.
+   - Ask whether the downloaded ps2tek docs suggest a 1280x720 frame buffer is impossible.
+   - Check Open PS2 Loader's 1280x720p and 1920x1080i modes.
+   - Check GSM's forced 1080p mode and whether there is any reason we can't do that.
+   - Ask whether the vsync rate can be matched to the GBA's exactly in 240p/480i/480p/720p.
+   - Save the refresh-rate idea to docs as a not-planned option; test the rendering with PCSX2's OpenGL renderer.
+   - "I think we will have to use the OpenGL renderer going forward. Commit changes".
+   - Real hardware: "I want to test on real hardware. Will the current .elf work without access to the VM filesystem? I just want to boot into the game and see if 8 players spawn. I only need to control two characters at this point, so we can leave multitap support for later." Then: "For now I am just going run the ELF from a USB drive. We can dive into remote tooling later".
+   - Most recent: "I tried testing the ELF on real hardware, but I just got a black screen. I only had one controller connected, if that makes a difference".
+
+   Standing constraints (verbatim from CLAUDE.md and the user):
+   - "Web access: GitHub only without asking."
+   - "Never access tcrf.net (The Cutting Room Floor) in any way."
+   - "No `pkill -f <pattern>` in a command whose own command line contains the pattern."
+   - "No ROM, BIOS or extracted asset is ever committed."
+   - reference/ is never committed.
+   - Never share the user's email with external services.
+   - Don't copy FourSwordsRecomp code.
+   - Say "gstate", never "GS", for global state.
+   - "Never dismiss TLB Miss lines."
+   - Commit only when `make compare` reports `zeldaalttp.gba: OK`.
+   - Update `docs/Running Walkthrough.md`, `docs/Planning Doc.md` and `Claude Conversation.md` at milestones. Use the archive script with all jsonl in `ls -tr` order, and check that 0 lines were removed.
+   - Builds run under `systemd-run --user --scope -q -p MemoryMax=6G`.
+   - `rm` with a variable path uses `"${S:?}"`.
+   - Log over SIO, not printf.
+   - Don't start major new directions without go-ahead.
+   - PCSX2 uses the OpenGL renderer (Renderer=12) via tools/ps2/pcsx2_run.py; the software renderer (13) wraps 1280-wide buffers at x=1024.
+   - Push notifications at milestones, if the tool is available.
+
+2. Key Technical Concepts:
+   - The 3x3 720p grid (`SCREENS=8`, cells 426x240, centre black).
+   - Build flags: `INSTANCES=8 SHARED_WORLD=1 ONE_WORLD=1 SCREENS=8 GS_RENDER=1 WIDE_VIEW=1`, plus the new `HW_DIAG=1`.
+   - The PCSX2 software renderer's display readout wraps a 1280-wide buffer at x=1024. GS memory (read back with `ps2_gsr_read`) and the OpenGL renderer are clean.
+   - OPL and gsKit hires: full-width buffers (FBW 20 and 30), 3 passes in horizontal bands to save GS memory.
+   - GSM's 1080p: SMODE1/SYNCH/SYNCV register writes, DISPLAY template DH 1079, DW 1919, MAGH 2, MAGV 1 (a 640x540 buffer at most).
+   - GBA refresh rate: 59.7275 Hz; the PS2 modes run at 59.94 Hz. Near-exact matching is possible via line-length changes, and is written up as an option only.
+   - PCSX2 "TLB Miss": loads of unmapped addresses continue in PCSX2 (logging capped at 50 lines) but fault on a real PS2.
+   - Open-bus reads: the GBA reads its BIOS (address 0..) as open bus, and mGBA does the same.
+   - Animation step: `GetNextFrame` → `FrameNeedsUpdate` (label at +0x14 of `sub_08003870`), with `unk24` = frame-data pointer (entity +0x24) and the frame timer at +0x28.
+   - gstate2c.py generates `src/auto/*_gstate_ps2.c`. These are git-ignored, regenerated by `make NONMATCHING=1 AUTO_C=1 src/<obj>.o`, and the PS2 Makefile doesn't watch the generator.
+   - The EE runs the ELF with the ROM at physical 0x01000000.
+   - HostFs off in PCSX2 approximates a console with no `host:` driver.
+   - The HAL technique for logless hardware: GS `PMODE` (0x12000000) = 4 switches both read circuits off, `BGCOLOR` (0x120000E0, value 0xBBGGRR) then fills the screen. gsKit's PMODE value is 0x8046.
+   - USB testing from the ELF: no serial adapter, so no logs.
+   - Hardware facts: 720p needs component or a 720p-capable adapter. Pad 1 drives the menus; pads 1 and 2 drive Links 1 and 2 in the stage. The mapping is Circle=A, Cross=B, L1/R1, Start, Select, D-pad, and the left stick works as the D-pad.
+
+3. Files and Code Sections:
+   - src/ps2/video.c (`ps2_video_present`, GS_RENDER branch):
+     - Borders: `gsKit_prim_sprite` black bands, 4 px, centred on the cell edges (x0 = (fbw-3*CELL_W)/2, y0 = (fbh-3*CELL_H)/2; for k = 1..2: x±2 and y±2).
+     - Under `HW_DIAG` a heartbeat square: `gsKit_prim_sprite(sGs, 1262, 4, 1274, 16, 0, (ps2_frame / 30) & 1 ? white : red)`.
+     - New macro: `#ifdef HW_DIAG #define DIAG_CLEAR GS_SETREG_RGBAQ(0, 0, 0x40, 0x80, 0)` (dark blue), else black. It is used in the video-init first clear and in the present clear.
+   - tools/ps2/pcsx2_run.py (new): a wrapper that imports tp-ps2's pcsx2_run, sets `OVERRIDES["Renderer"] = "12"` and calls `main()`.
+   - CLAUDE.md: the emulator rule now says OpenGL via the wrapper, and why.
+   - docs/Planning Doc.md: new section "Option, not planned: refresh rate matched to the GBA (2026-11-25)", before "Open decisions".
+   - tools/gstate2c.py (`finish()`): for `name == "sub_08003870"`, after `r1 = R32(r0 + 36);` it inserts `#ifdef PLATFORM_PS2 { extern u8 ps2_openbus[]; if (r1 - 0x02000000u >= 0x0C000000u) r1 = (u32)ps2_openbus; } #endif`.
+   - src/ps2/io.c: `u8 ps2_openbus[8];` (zeros), placed before `ps2_io_reads`.
+   - src/ps2/frame.c:
+     - `void ps2_color(u32 bgr) { *(volatile u64 *)0x12000000 = 4; *(volatile u64 *)0x120000E0 = bgr; }`
+     - `ps2_fatal` calls `ps2_color(0xFF00FF)` first (magenta).
+   - src/ps2/crash.c: `crash_report` calls `ps2_color(0x0000FF)` (red); declares `void ps2_color(unsigned bgr);`.
+   - src/ps2/main.c:
+     - `#ifdef HW_DIAG` defines `stage(bgr)`: `ps2_color` plus a 180,000,000-cycle wait on the CP0 count; otherwise `stage(c)` is a no-op.
+     - Stage sequence in `main()`: red 0x0000FF (main entered), yellow 0x00FFFF (after `ps2_tlb_map`), green 0x00FF00 (after `ps2_glue_init`), blue 0xFF0000 (after `ps2_video_init`), cyan 0xFFFF00 (after `ps2_input_init`), magenta 0xFF00FF (after the save loads), white 0xFFFFFF (after `ps2_shared_init`).
+     - Then, under `HW_DIAG`, `*(volatile u64 *)0x12000000 = 0x8046;` restores the picture.
+   - Makefile.ps2: `ifdef HW_DIAG ... PS2_CFLAGS += -DHW_DIAG ... endif`; touch main.c and video.c when changing it.
+   - docs/Running Walkthrough.md: Step 70 (borders and the software-renderer wrap), Step 71 (ELF standalone check and the null animation pointer), Step 72 (colour stages and how to read the result).
+   - Claude Conversation.md: archived after each milestone, with no lines removed (675, 169 and 95 added).
+   - Memory files: pcsx2-sw-1280-wrap.md (updated: OpenGL chosen for all runs since 67afb3e), hardware-test-usb.md (new; indexed in MEMORY.md).
+   - Build outputs, not committed: `build/ps2/zeldaalttp.elf` (normal, with the crash/fatal colours) and `build/ps2/zeldaalttp_diag.elf` (HW_DIAG, 20,323,824 bytes).
+   - Commits this segment: 67afb3e (borders, OpenGL wrapper, docs), 7256a4b (null animation pointer fix), 16ae04f (console diagnostics).
+
+4. Errors and fixes:
+   - The PCSX2 software renderer showed a wrapped 1280-wide buffer. Cause: the renderer's display readout, proven by a clean GS-memory readback and a clean OpenGL run. Fix: all test runs now use OpenGL.
+   - TLB Misses at the idle file select (loads of addresses 0-0x11 from `gs_sub_08003870`). Cause: entities reaching FrameNeedsUpdate with `unk24` = 0; the GBA reads BIOS open bus there, mGBA does the same, and a real PS2 faults. Fix: the gstate2c.py patch plus `ps2_openbus`; 0 TLB Misses over 90 s idle.
+   - A debug log patch was first put into the wrong generated file (`rom1_gstate.c` instead of `rom1_gstate_ps2.c`). Fix: patched the `_ps2.c` file, then removed it by regenerating.
+   - The generator change didn't trigger regeneration. Fix: ran `make NONMATCHING=1 AUTO_C=1 src/rom1.o`.
+   - mgba_run `--dump 03001000...` parsed as octal. Fix: use a 0x prefix.
+   - The scratchpad was cleared at the date change (scripts, the hwtest folder, the OPL/gskit clones). Fix: recreated nohost.py and hwtest as needed.
+   - libgskit objects are LTO and can't be disassembled. Fix: disassembled `gsKit_init_screen` from the linked ELF to find PMODE = 0x8046.
+
+5. Problem Solving:
+   - Solved: the in-game borders; the diagnosis that the left/right-column streaks are a PCSX2 software-renderer display limit; standalone ELF operation (the ROM is inside it, `host:` is optional); the null animation pointer crash risk on real hardware.
+   - Ongoing: the real-hardware black screen. The cause is unknown. Candidate causes:
+     - the ELF not loading or starting under the launcher (uLaunchELF from USB);
+     - the 720p output not displayed on the user's cable or TV (the build is 720p only, and component or a 720p-capable adapter is needed);
+     - a hang or crash before or after the video init;
+     - the first presents never running, or the game thread stalling.
+   - A single pad is not a cause: opening port 2 with nothing plugged in doesn't block, and nothing waits for a pad.
+   - Reading the diagnostic result:
+     - black from the very start means the ELF didn't start;
+     - colours up to green, then black, means the 720p mode isn't displayed;
+     - a colour that stays up means a stall in the next step;
+     - red means a crash, and magenta means a fatal error (or the saves stage, depending on when);
+     - blue background with no blinking square means presents never started;
+     - a blinking square means the main loop runs.
+   - Unverified risk: the debug GS readback checks at frames 1300, 1600, 2000, 2400 and 2800, and on HBlank-DMA window-wipe frames, run in the build on real hardware. I suggested disabling them if the stage entry freezes.
+
+6. All user messages:
+   - "I want these borders to be drawn in game. Then, move to diagnosing the rendering issues"
+   - "Is there anything in the downloaded ps2tek docs we have that would suggest that a 1280x720 frame buffer is not possible?"
+   - "Take a look at Open PS2 Loader on GitHub. It has a 1280x720p and a 1920x1080i mode. Check how those video modes work."
+   - "Also check out GSM on GitHub: https://github.com/dfmuniz74/gsm GSM can force a 1080p mode. Is there any reason we can't do that?"
+   - "Is it possible to adjust the vsync rate to match the GBA's exactly while using 240p, 480i, 480p, or 720p?"
+   - "Let's save this to docs as an option. I don't want to implement this right now. Let's go back to the rendering issues and see what the output is like with PCSX2's hardware OpenGL renderer"
+   - "I think we will have to use the OpenGL renderer going forward. Commit changes"
+   - "I want to test on real hardware. Will the current .elf work without access to the VM filesystem? I just want to boot into the game and see if 8 players spawn. I only need to control two characters at this point, so we can leave multitap support for later." (sent after the /model sonnet command)
+   - "For now I am just going run the ELF from a USB drive. We can dive into remote tooling later" (an interruption)
+   - "I tried testing the ELF on real hardware, but I just got a black screen. I only had one controller connected, if that makes a difference"
+   - A "[Request interrupted by user]" marker also appeared once.
+
+7. Pending Tasks:
+   - Report to the user the result of the black-screen work. The diagnostic build `build/ps2/zeldaalttp_diag.elf` is ready and committed (16ae04f). Walk them through reading the stage colours and the blinking square, and ask what they see. Also ask about cable/TV type (component, HDMI adapter, composite), the launcher (uLaunchELF?), and the console model and region.
+   - If the ELF never starts, find another way to launch it (for example an ISO through Neutrino/OPL, as the other ports do).
+   - If the 720p output isn't displayed, add a lower video mode fallback for the grid.
+   - If the console freezes at stage entry, disable the debug GS readback checks in hardware builds.
+   - Planned work not yet requested: Links 5-8 sprites and white palette, free start tiles, the player count, multitap support, memory-card saves, and the refresh-rate option (documented, not planned).
+
+8. Current Work:
+   Diagnosing the real-hardware black screen with no log. I implemented and committed (16ae04f) always-on crash colours (red for a crash, magenta for a fatal error) and the `HW_DIAG=1` build: start-up stage colours held 0.6 s each, a dark-blue clear, and a blinking top-right square. I verified it in PCSX2 (HostFs off, empty folder): frame 1 at about 7 s, the file select in the first cell, blue elsewhere, and the square blinking. PCSX2's screenshots don't show the colour stages. The normal ELF was rebuilt (`build/ps2/zeldaalttp.elf`) and `make compare` reports `zeldaalttp.gba: OK`. Walkthrough Step 72 and the conversation archive are updated. I had not yet written the final reply to the user explaining the diagnostic ELF and the colour key.
+
+9. Optional Next Step:
+   Send the user a final message in direct response to "I tried testing the ELF on real hardware, but I just got a black screen. I only had one controller connected, if that makes a difference". It should say that one pad shouldn't matter. It should say to copy `build/ps2/zeldaalttp_diag.elf` to the USB drive and run it. It should give the colour key (red main entered, yellow TLB mapped, green glue, blue video mode set, cyan input, magenta saves, white threads and shared world, then the picture; a persistent colour means a stall in the next step) and what the dark-blue background and blinking square mean. It should ask what they see, plus the cable/TV type, the launcher, and whether the screen showed "no signal" or a black picture. Do not start any further work until they report.
+
+If you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at: /home/alex/.claude/projects/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9.jsonl
+Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, do not preface with "I'll continue" or similar. Pick up the last task as if the break never happened.
+
+The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was written without seeing them, so something it says has not happened yet may already have happened in them.
+
+## User
+
+<command-name>/compact</command-name>
+            <command-message>compact</command-message>
+            <command-args></command-args>
+
+## User
+
+<local-command-stdout>Compacted </local-command-stdout>
+
+## User
+
+I boot the elf from LaunchELF and it's just a black screen
+
+## Claude
+
+Black from the very start of the diagnostic ELF would mean it never reaches `main`, because the first stage colour comes before anything else. Before guessing, I'll look at how the ELF is laid out, since LaunchELF has to load it into memory itself.
+
+- tool `Bash`: for f in build/ps2/zeldaalttp_diag.elf build/ps2/zeldaalttp.elf; do echo $f; readelf -lh $f | grep -E "Entry|LOAD|Type|Machine"; done; ls -l build/ps2/*.elf; ls
+
+- tool `Bash`: grep -n "stage(\|SifInit\|Reset\|sbv\|LoadModule\|_init_\|ps2_tlb_map" src/ps2/main.c | head -30; grep -rn "ResetIOP\|SifIopReset\|SifLoadModule\|SifExecModule"
+
+- tool `Bash`: sed -n 40,100p src/ps2/main.c; grep -n "ps2_tlb_map" -A40 src/ps2/*.c | grep -n "Syscall\|SetTLB\|0x01\|asm" | head; grep -n "LaunchELF\|Neutrino\|neutrino" "..
+
+## User
+
+[Request interrupted by user]
+
+## User
+
+Actually, I waited a little longer and it got to a red screen
+
+## Claude
+
+Red is ambiguous. My crash colour and the "main entered" stage are both red, so I can't tell a crash from a stall yet. I'll check what runs right after that stage.
+
+- tool `Bash`: grep -rn "ps2_tlb_map" src/ps2/*.c src/ps2/*.S 2>/dev/null | head -4; grep -n "void ps2_log" -B2 -A25 src/ps2/*.c | head -60
+
+- tool `Bash`: sed -n 1,140p src/ps2/tlb.c
+
+- tool `Bash`: python3 - <<'E' p='src/ps2/crash.c' s=open(p).read() s=s.replace('''static void crash_report(void) {''','''// No log on the console: the crash as TV colours, re
+
+- tool `Bash`: sed -n 72,100p src/ps2/crash.c; grep -n "crash_init\|ps2_crash" src/ps2/*.c | head; grep -n "HW_DIAG\|^ps2\|^diag\|elf:" Makefile.ps2 | head -20
+
+- tool `Bash`: grep -o 'systemd-run[^"]*HW_DIAG=1[^"]*' /home/alex/.claude/projects/-home-alex-Documents-zeldaalttp-ps2/93b91fe6*.jsonl | tail -2; grep -n "ELF *[:?]*=\|BUILD"
+
+- tool `Bash`: F="INSTANCES=8 SHARED_WORLD=1 ONE_WORLD=1 SCREENS=8 GS_RENDER=1 WIDE_VIEW=1"; touch src/ps2/main.c src/ps2/video.c src/ps2/tlb.c src/ps2/crash.c; systemd-run --
+
+- tool `Bash`: git add -A && git commit -qm "PS2: crash colours show cause, pc and bad address as blinking bits; TLB-mapping sub-stages in HW_DIAG  Co-Authored-By: Claude Sonn
+
+## Claude
+
+Getting to a red screen is progress. It means the ELF loads and `main` starts. Red alone doesn't settle it, though. My "main entered" stage and my crash colour were both red, so a stall and a crash looked the same. I think the most likely cause is `ps2_tlb_map`, which sets the TLB entries that map the GBA address space. It assumes the kernel leaves entries 39-47 free, which I only know from PCSX2's BIOS. A real console's kernel may use them.
+
+I've fixed the colours and rebuilt both ELFs. I haven't run the new builds in PCSX2, but `make compare` is OK. Run the new `build/ps2/zeldaalttp_diag.elf` and tell me what you see.
+
+**Colours during start-up:**
+- **Red (0.6 s):** `main` entered. This now only means that.
+- **Grey, then green-teal, then pink (0.4 s each):** these are new, inside the TLB mapping. Grey means the first three entries are set. Green-teal means the EEPROM page is writable. Pink means all entries are mapped.
+- **Yellow, green, blue, cyan, magenta, white:** unchanged from before. If it gets here, tell me which one it stops on.
+
+**If it crashes:** the screen turns orange and then shows the failing addresses as blinking bits, repeating forever. If you can film it on your phone, I can read the values from the video.
+1. Orange for 3 s: the cause code follows.
+2. Yellow for 3 s: the program counter follows.
+3. Cyan for 3 s: the bad address follows.
+
+Each word is 32 bits, most significant bit first. Each bit is a short black gap, then 1.5 s of white for a 1 or dark blue for a 0.
+
+**What to tell me:** the colour order you see, and where it stops. Also tell me which ELF you ran last time (diag or normal), and whether the TV showed no signal or a black picture before the red screen appeared. The 720p-only output hasn't been ruled out yet.
+
+I committed this as `0b9376c`.
+
+## User
+
+It cycled through several colors, got to orange, and is now blinking blue and then white
+
+## Claude
+
+The game crashed, and the blinking is the crash report. The orange screen means it hasn't hung. I need two things from you.
+
+**1. The colour order before orange.** Which was the last start-up colour before it went orange? The sequence is red, then grey, green-teal and pink (the TLB steps), then yellow, green, blue, cyan, magenta and white. That tells me how far it got.
+
+**2. The three blink words.** A cycle takes about three minutes and repeats, so filming it on your phone is easiest. Otherwise write down each word as a string of W (white) and B (blue), 32 symbols, in order.
+- **Orange for 3 s:** the first word is the cause code.
+- **Yellow for 3 s:** the second word is the program counter, which is the crash address.
+- **Cyan for 3 s:** the third word is the bad address.
+
+A 1 is white and a 0 is dark blue. Each bit is shown for 1.5 s after a short black gap. The gaps and the 3 s colour screens are the separators.
+
+The program counter is the most useful, and it should start with about 11 B's because the code lives at 0x001xxxxx. If you can only get one word, get that one. The cause word is mostly B's with a few W's at the end, so it's quick to read.
+
+## User
+
+Could we hook this up to the VM over the network like we've done for SH1 and MGS1? It seems like that would be a lot easier
+
+## Claude
+
+Yes. CLAUDE.md already plans for it, and the other ports have the pieces. I'll check what they use and what this port would need.
+
+- tool `Bash`: cd /home/alex/Documents && ls psx-to-ps2-HAL/tools | head -30; ls; grep -rn "udpfs\|ps2_log.py\|neutrino" -il mgs1_ps2/docs silent-hill-1-ps2-port/docs tp-ps2/d
+
+- tool `Bash`: cd /home/alex/Documents && sed -n 1,40p psx-to-ps2-HAL/tools/ps2_log.py; sed -n 1,30p psx-to-ps2-HAL/tools/udpfs_serve.py; grep -n -i "neutrino\|udpfs\|ps2_log"
+
+- tool `Bash`: cd /home/alex/Documents && ls mgs1_ps2 mgs1_ps2/tools 2>/dev/null | head -50; ls ~/ps2serve ~/ps2tools 2>/dev/null; grep -n -i "sio_puts\|tty\|udptty\|SifCallRp
+
+- tool `Bash`: cd /home/alex/Documents/mgs1_ps2 && cat build-and-deploy | head -80; ls tools/port; grep -n -i "neutrino\|udpfs\|ps2_ctl" CLAUDE.md | head -20
+
+- tool `Bash`: cd /home/alex/Documents/psx-to-ps2-HAL && grep -rn -i "sio_puts\|sio_putc\|udptty\|iop_tty\|SIO_" --include=*.c --include=*.h --include=*.md . 2>/dev/null | gre
+
+- tool `Bash`: cd /home/alex/Documents && sed -n 1,60p psx-to-ps2-HAL/src/ps2/log_ps2.c; ls -R mgs1_ps2/obj_ps2/usb | head -30; sed -n 1,25p psx-to-ps2-HAL/tools/mkiso.py
+
+## Claude
+
+I'm working out how to reuse the other ports' Neutrino, UDPFS and log setup for this port. Next I'll check how Neutrino launches an ELF and how the log reaches the network.
+
+- tool `Bash`: cd ~/ps2tools/neutrino_v1.8.0 && ls; ./neutrino.elf --help 2>&1 | head -5; grep -n -i "elf\|-dvd\|-bsd\|-ata\|-mc" README.md | head -30; cat ../../Documents/mgs
+
+- tool `Bash`: cd ~/ps2tools/neutrino_v1.8.0 && sed -n 120,135p README.md; ls ~/Documents/mgs1_ps2/obj_ps2/*.iso; grep -n "mkiso\|SYSTEM.CNF\|BOOT2" -r ~/Documents/mgs1_ps2/bu
+
+- tool `Bash`: sed -n 1,24p src/ps2/frame.c; sed -n 80,140p Makefile.ps2; sed -n 80,140p ~/Documents/mgs1_ps2/build-and-deploy; grep -n "ps2_ctl" -m3 ~/Documents/mgs1_ps2/CLAU
+
+- tool `Bash`: python3 - <<'E' p='src/ps2/frame.c' s=open(p).read() s=s.replace('''    vsnprintf(buf, sizeof(buf), fmt, ap);     va_end(ap);     sio_puts(buf); } ''','''    vs
+
+- tool `Bash`: cat > build-and-deploy <<'E' #!/bin/bash # Builds the PS2 ELF with the log over the network (NET_LOG=1; HW_DIAG=1 with --diag), puts it on a disc image # (build
+
+- tool `Bash`: sed -i 's|#include <unistd.h>|#include <unistd.h>\n#include <delaythread.h>|' src/ps2/frame.c && ./build-and-deploy --diag 2>&1 | tail -8; ls -l build/ps2/zelda
+
+- tool `Bash`: make compare 2>&1 | tail -1 && git add -A && git commit -qm "PS2: build-and-deploy: disc image, Neutrino folder and UDPFS server; log over the network (NET_LOG)
+
+## Claude
+
+Yes, and it's set up the same way as SH1 and MGS1. I haven't run it on the console yet. I've built the disc image, started the servers and committed it as `dabcdc2`. `make compare` is OK.
+
+**What's ready:**
+- **`./build-and-deploy --diag`:** builds the ELF with the network log and the colour diagnostics, and wraps it in a disc image (`build/ps2/zelda_ps2.iso`). It links the image into `~/ps2serve`, the folder the HAL's UDPFS server serves for all the ports, and starts the HAL's UDPFS server and log receiver.
+- **Both servers are running now** on the VM.
+- **Neutrino folder:** `build/ps2/usb/neutrino_zelda` is a copy of Neutrino set up to boot `zelda_ps2.iso` over UDPFS.
+- **Game log:** the game's log lines now go over the network. A separate low-priority thread sends them, so a stalled network can't freeze the game. They land in `build/ps2/ps2.log`.
+
+**To try it on the console:**
+1. Copy `build/ps2/usb/neutrino_zelda` to your USB stick, next to the other ports' Neutrino folders.
+2. Connect the PS2 to the same network as the VM.
+3. Start `neutrino_zelda` from LaunchELF.
+
+I'll then read the log, including the crash line with the failing address, so you won't need to decode the blinking bits. The colour diagnostics still run too, in case the network path doesn't come up.
+
+After a new build you power-cycle the console to load it. The other ports can also restart the game remotely, but that needs an IOP agent module this port doesn't have.
+
+The image is 20 MB. The first boot over the network may take a while.
+
+## User
+
+The game has crashed. Are you receiving input?
+
+- tool `Bash`: cd ~/ps2serve && ls -l ps2.log; tail -c 3000 ps2.log; tail -5 ps2_log.out udpfs_server.log
+
+- tool `Bash`: python3 - <<'E' import re p='src/ps2/main.c' s=open(p).read() s=s.replace('''    while (t - t0 < 180000000u);''','''    while (t - t0 < 180000000u) DelayThread(
+
+## Claude
+
+The `stage()` edit is malformed, so I'm fixing it. The `tlb.c` sub-stages busy-wait too.
+
+- tool `Bash`: python3 - <<'E' p='src/ps2/main.c' s=open(p).read() s=s.replace('''    do         __asm__ volatile("mfc0 %0, $9" : "=r"(t));     while (t - t0 < 180000000u) Del
+
+- tool `Bash`: python3 - <<'E' p='src/ps2/crash.c' s=open(p).read() s=s.replace('''    do         __asm__ volatile("mfc0 %0, $9" : "=r"(t));     while (t - t0 < cycles)       
+
+## Claude
+
+Yes, the VM is receiving the console's output, but only Neutrino's own boot messages so far. Neutrino loaded `zelda_ps2.iso` over the network and started the ELF. Nothing from the game itself arrived. The cause was a bug in my log thread, and I've fixed and committed it as `918845a`. The new disc image is already being served, and `make compare` is OK.
+
+**What to do:** power-cycle the console (hold power to switch it off), turn it on, and start `neutrino_zelda` from LaunchELF again. It will load the new image. Take care not to start a different port's Neutrino folder by mistake. I haven't run the new build in PCSX2.
+
+I'll read the log as soon as it boots. If the crash comes again, the CRASH lines will give the failing address and registers, so you won't have to read the blinking bits. Tell me once it has reached the colour sequence or crashed.
+
+## User
+
+It's on the color sequence again
+
+- tool `Bash`: cd ~/ps2serve && tail -n 25 ps2.log | cut -c1-200
+
+- tool `Bash`: grep -n "0x8[0-9A-Fa-f]\{7\}\|0xA[0-9A-Fa-f]\{7\}\|0x80000000\|0xA0000000" src/ps2/*.c src/ps2/glue/*.c 2>/dev/null | grep -v "^src/ps2/mgba" | head -20
+
+- tool `Bash`: sed -i 's|(u8 \*)(0x80000000u + 0x01900000u|(u8 *)(0x01900000u|; s|// kseg0: cached, unmapped|// plain RAM (the kernel maps it cached; kseg0 is an address error
+
+- tool `Bash`: python3 tools/ps2/pcsx2_run.py --help 2>&1 | head -20
+
+- tool `Bash`: timeout 120 python3 tools/ps2/pcsx2_run.py --seconds 40 build/ps2/zeldaalttp_diag.elf 2>&1 | grep -v "^$" | tail -12 | cut -c1-160; ls -l build/ps2/*.elf
+
+## Claude
+
+PCSX2 still runs it fine (3000 frames). I'll commit it.
+
+- tool `Bash`: git add -A && git commit -qm "PS2: instance copies at plain RAM addresses, not kseg0 (an address error in user mode on a real PS2)  Co-Authored-By: Claude Sonne
+
+## Claude
+
+The log works, and it found the crash on the first try. The game stored to 0x81900000, in `ps2_tlb_map`. That's a kseg0 address, the kernel-only window at 0x80000000. PCSX2 allows user code to use it, but a real PS2 raises an address error. The per-player memory copies used that window. I moved them to plain RAM at 0x01900000 in `tlb.c` and `shared.c`, and committed it as `946c911`.
+
+I ran the new build in PCSX2 for 3000 frames and it runs fine. `make compare` is OK. The new disc image is already being served.
+
+Please power-cycle the console and start `neutrino_zelda` again. I'll read the log when you tell me where it gets to. There may be more crashes like this one, since the port was only ever run in PCSX2 until now. Each one now shows up in the log with its address.
+
+## User
+
+The console has switched to 720p mode but is still showing debug colors
+
+- tool `Bash`: cd ~/ps2serve && tail -n 12 ps2.log | cut -c1-220
+
+- tool `Bash`: N=$(ls ~/ps2tools/ps2sdk-src 2>/dev/null | head -1); which mips64r5900el-ps2-elf-nm ee-nm 2>/dev/null; NM=$(ls $PS2DEV/ee/bin/mips64r5900el-ps2-elf-addr2line 2>
+
+- tool `Bash`: P=/home/alex/ps2dev/ee/bin/mips64r5900el-ps2-elf-; E=build/ps2/zeldaalttp.elf; for a in 0xB3D6D0 0x45E004; do $P''nm -n $E | awk -v A=$((a)) 'BEGIN{}{v=strtonum
+
+- tool `Bash`: P=/home/alex/ps2dev/ee/bin/mips64r5900el-ps2-elf-; $P''nm -n build/ps2/zeldaalttp.elf | awk '$1<="0045e004"' | tail -1; grep -n "CpuSet" src/ps2/bios.c | head -
+
+- tool `Bash`: sed -n 5,60p src/ps2/bios.c
+
+- tool `Bash`: python3 - <<'E' p='src/ps2/bios.c' s=open(p).read() s=s.replace('''void CpuSet(const void *src, void *dst, u32 ctrl) { ''','''// The GBA BIOS ignores the low ad
+
+## Claude
+
+The game got past start-up this time. Every stage ran: the 720p mode, the controllers and the save load. It then crashed in the first call to `AgbMain`. The colours you see are the crash display.
+
+The cause was the BIOS `CpuSet` copy, which the game called with an odd source address (0x0014D531). The GBA BIOS rounds addresses down, but a real EE faults on an unaligned load, and PCSX2 doesn't. I made `CpuSet` and `CpuFastSet` align their addresses and committed it as `d29595e`. `make compare` is OK. A 25 s PCSX2 run showed no crash or TLB Miss lines. The new image is already being served.
+
+The odd address itself looks wrong. It's a ROM pointer with the 0x08 byte missing, so something upstream may be passing a bad pointer. I'm not chasing that yet.
+
+Please power-cycle the console and start `neutrino_zelda` again. Each real-hardware crash now takes one run to find. More unaligned loads in game code may still turn up, and I'll fix each as it appears.
+
+## User
+
+It briefly showed the title screen in the upper left corner before crashing
+
+- tool `Bash`: cd ~/ps2serve && tail -n 6 ps2.log | cut -c1-220
+
+- tool `Bash`: P=/home/alex/ps2dev/ee/bin/mips64r5900el-ps2-elf-; $P''nm -n build/ps2/zeldaalttp.elf | awk '$1<="0011fa78"' | tail -1; $P''objdump -d --start-address=0x11FA00 
+
+- tool `Bash`: grep -rn "sub_08064064" src/*.c | head -3; sed -n 1,40p tools/ps2/struct_align.py
+
+- tool `Bash`: sed -n 14130,14145p src/fs_game.c; grep -rn "unk_07\|unk_09" include/*.h | head; 
+
+- tool `Bash`: grep -n "gUnknown_03006A30" include/*.h | head -3; grep -n -B2 -A25 "struct UnkStruct_03006A30\|} gUnknown_03006A30\|struct .*03006A30" include/*.h | head -50
+
+- tool `Bash`: grep -rnE "\b(u16|s16|u32|s32)\s+\w+\s*:\s*(16|32)\s*;" include src/*.c | wc -l; grep -rnE "\b(u16|s16|u32|s32)\s+\w+\s*:\s*(16|32)\s*;" include | head -5
+
+- tool `Bash`: python3 - <<'E' p='tools/ps2/struct_align.py' s=open(p).read() s=s.replace('''# walk the text''','''# A full-width bitfield (u16 x : 16, 4 bytes for u32) sits a
+
+- tool `Bash`: grep -n "unk8 __attr" /tmp/claude-1000/t.h | head -3; ./build-and-deploy --diag 2>&1 | tail -2; make compare | tail -1; timeout 100 python3 tools/ps2/pcsx2_run.
+
+- tool `Bash`: P=/home/alex/ps2dev/ee/bin/mips64r5900el-ps2-elf-; $P''objdump -d build/ps2/zeldaalttp.elf --disassemble=sub_08064064 | grep -E "sh|swl|ulh|lwl|shl" | head -4; 
+
+## Claude
+
+The disassembly shows the store moved from offset 7 to offset 8, so I'll check which offset the original ARM code uses.
+
+- tool `Bash`: grep -rn "sub_08064064" asm/*.s 2>/dev/null | head -2; ./../../../usr/bin/true; arm-none-eabi-objdump -d zeldaalttp.elf --start-address=0x08064064 --stop-addres
+
+- tool `Bash`: arm-none-eabi-objdump -d zeldaalttp.elf --start-address=0x0806407c --stop-address=0x080640b4 | tail -16
+
+## Claude
+
+The new build now matches the original: the ARM code stores 4 at offset 8 (`strh [r0, #8]`), and the new MIPS code does the same. The old MIPS build wrote at offset 7, so the earlier build was also wrong, not only misaligned. The other 32 full-width bitfields had the same bug, and the filter now fixes them all.
+
+I committed it as `c4cc61e`. `make compare` is OK, and a 40 s PCSX2 run reached frame 3000 with no crash. The new image is already being served.
+
+Please power-cycle the console and start `neutrino_zelda` again. Tell me what you see, or I'll read the log if it crashes again.
+
+## User
+
+The game is running and hasn't crashed yet. I'm in an 8-player game, and it is very laggy, as expected
+
+- tool `Bash`: cd ~/ps2serve && grep -E "cost:|CRASH" ps2.log | tail -4 | cut -c1-220; tail -n 2 ps2.log | cut -c1-160
+
