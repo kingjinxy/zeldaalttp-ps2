@@ -8,8 +8,12 @@
 void ps2_vblank_wait(void);  // frame.c
 void ps2_fatal(const char *fmt, ...);
 
+// The GBA BIOS ignores the low address bits (halfword or word aligned); a real EE faults on an unaligned access.
 void CpuSet(const void *src, void *dst, u32 ctrl)
 {
+    u32 m = ctrl & (1 << 26) ? 3 : 1;
+    src = (const void *)((u32)src & ~m);
+    dst = (void *)((u32)dst & ~m);
     u32 n = ctrl & 0x1FFFFF;
     int fill = ctrl & (1 << 24);
     if (ctrl & (1 << 26)) {
@@ -30,8 +34,8 @@ void CpuSet(const void *src, void *dst, u32 ctrl)
 void CpuFastSet(const void *src, void *dst, u32 ctrl)
 {
     u32 n = ((ctrl & 0x1FFFFF) + 7) & ~7u;  // words, rounded up to blocks of 8
-    const u32 *s = src;
-    u32 *d = dst;
+    const u32 *s = (const u32 *)((u32)src & ~3u);
+    u32 *d = (u32 *)((u32)dst & ~3u);
     u32 v = *s;
     if (ctrl & (1 << 24))
         while (n--)
