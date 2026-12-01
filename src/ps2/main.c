@@ -2,6 +2,7 @@
 // run the frame loop: each instance runs one game frame in turn (until its VBlankIntrWait, frame.c), then every
 // instance's screen is drawn and shown together, and the controllers and saves are handled.
 #include <kernel.h>
+#include <delaythread.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -51,9 +52,10 @@ static void stage(u32 bgr)
     u32 t0, t;
     ps2_color(bgr);
     __asm__ volatile("mfc0 %0, $9" : "=r"(t0));
-    do
+    do {
+        DelayThread(2000);  // sleep: the log thread (frame.c) is behind main
         __asm__ volatile("mfc0 %0, $9" : "=r"(t));
-    while (t - t0 < 180000000u);
+    } while (t - t0 < 180000000u);
 }
 #else
 #define stage(c) ((void)0)

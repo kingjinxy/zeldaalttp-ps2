@@ -15,6 +15,7 @@
 //     GBA's packed RAM with room for 8 players (tools/ps2/gba_syms.py MOVED); only 0x04000000-0x040003FF is I/O
 //   0x01900000 + i * 512 KB  instance i's copy of the live block while another instance runs (up to 8)
 #include <kernel.h>
+#include <delaythread.h>
 #include <string.h>
 
 #define PHYS_ROM 0x01000000u
@@ -26,7 +27,7 @@ void ps2_fatal(const char *fmt, ...);
 void ps2_log(const char *fmt, ...);
 void ps2_color(unsigned bgr);
 #ifdef HW_DIAG  // a stage colour inside the mapping (main.c): 0.4 s, a stall keeps it
-#define STAGE(c) do { u32 t0_, t_; ps2_color(c); __asm__ volatile("mfc0 %0, $9" : "=r"(t0_)); do __asm__ volatile("mfc0 %0, $9" : "=r"(t_)); while (t_ - t0_ < 120000000u); } while (0)
+#define STAGE(c) do { u32 t0_, t_; ps2_color(c); __asm__ volatile("mfc0 %0, $9" : "=r"(t0_)); do { DelayThread(2000); __asm__ volatile("mfc0 %0, $9" : "=r"(t_)); } while (t_ - t0_ < 120000000u); } while (0)
 #else
 #define STAGE(c) ((void)0)
 #endif

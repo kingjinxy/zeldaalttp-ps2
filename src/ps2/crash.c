@@ -10,6 +10,7 @@
 // Includes ps2sdk headers directly: this file uses no Dolphin types (tamtypes.h clashes there).
 
 #include <kernel.h>
+#include <delaythread.h>
 #include <ee_debug.h>
 void ps2_log(const char *fmt, ...);
 void ps2_color(unsigned bgr);  // frame.c
@@ -22,9 +23,10 @@ static EE_RegFrame s_frame;
 static void crash_wait(u32 cycles) {
     u32 t0, t;
     __asm__ volatile("mfc0 %0, $9" : "=r"(t0));
-    do
+    do {
+        DelayThread(2000);  // sleep: the log thread (frame.c) sends the CRASH lines
         __asm__ volatile("mfc0 %0, $9" : "=r"(t));
-    while (t - t0 < cycles);
+    } while (t - t0 < cycles);
 }
 
 static void crash_word(u32 marker, u32 w) {
