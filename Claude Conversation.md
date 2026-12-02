@@ -27922,3 +27922,91 @@ The checks passed: 16.5 million swap copies with none wrong, and 74,000 uploads 
 
 - tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/fast.png
 
+## Claude
+
+Two more optimisations are committed as `ac2a78a` (`make compare` OK), but **the 8-player stage is still at 30 fps**.
+
+| Per frame, PCSX2 (EE cycles) | Before this round | Now |
+|---|---|---|
+| Rendering | 4.51 M | 3.73 M |
+| of which tile upload | 1.49 M | 0.69 M |
+| Game logic | 3.31 M | 2.86 M |
+| of which per-player memory swaps | 0.90 M | 0.45 M |
+| **Total (60 fps needs under 4.9 M)** | **7.8 M** | **6.6 M** |
+
+Both changes move data 16 bytes at a time instead of 4. I checked them against the standard library on 16.5 million copies and 74,000 uploads, with no errors. The latest screenshot also has the correct 16:9 proportions.
+
+**What's left, about 1.7 M over budget:**
+
+| Cost | Cycles | What could be done |
+|---|---|---|
+| Rendering the background lists and sprites | about 2.7 M | Reuse more between screens, or have the PS2's vector unit build the tiles. |
+| World update and other game code | about 1.15 M | This is the original game running, so there's little to gain. |
+| Redrawing entities for the 7 other players | 0.79 M | Needs a finer profile first. |
+| Sprite lists for the 7 other players | 0.38 M | Little to gain without rewriting game code. |
+
+60 fps is still possible but no longer easy. The remaining savings are spread out and need more work for each gain.
+
+**I'd test on the console before going further.** PCSX2 doesn't simulate the CPU's data cache, so the real numbers could be noticeably worse, especially for the memory-heavy parts. If you run `./build-and-deploy` and get into the stage, the log will show the same cycle counts, and we can pick the next target from real figures.
+
+## User
+
+I want to move on to a Switch port now
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; sed -n '/Nintendo Switch homebrew port/,$p' "docs/Planning Doc.md"; echo ---; echo $DEVKITPRO; ls /opt/devkitpro 2>/dev/
+
+## Claude
+
+Before writing the reply, I'm updating the plan to match your decision and checking what Switch tooling this machine has.
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; python3 - <<'E' p='docs/Planning Doc.md' s=open(p).read() s=s.replace('## Planned, later: a Nintendo Switch homebrew por
+
+## Claude
+
+I've marked the Switch port as started in the planning doc (not yet committed). The PS2 build stays as it is. Its open items (30 fps and no console test since the optimisations, Links 5-8 sprites, multitap) wait.
+
+**The main problem to solve first.** The game stores 32-bit pointers in its data and expects the GBA's memory addresses to exist. The PS2 can do both. Switch homebrew normally runs as 64-bit, and as far as I know it can't place memory at those low GBA addresses. This hasn't been tested.
+
+My recommendation is the plan already in the doc: keep game pointers as 32-bit GBA addresses, and translate them on each access. It touches almost every file, so I'd prove it on the PC first:
+
+1. Compile the game C as 64-bit on this VM and count the places that break, to learn the real size of the job.
+2. Convert a small part and check that the PS2 and GBA builds are unaffected.
+3. Only then write the Switch-specific code (video, controllers, saves).
+
+Steps 1 and 2 need no new tools, so I can start on step 1 right away.
+
+**What I need from you:**
+- **Toolchain:** this VM has no Switch compiler. devkitPro is mainly distributed from its own site rather than GitHub, and installing it needs `sudo`. May I download it from there when we reach step 3, or would you rather install it yourself?
+- **Testing:** do you have a Switch with custom firmware, an emulator you want to use, or both?
+- **Your NX port download:** there's a `silent-hill-decomp-nx-pc-port` folder in your Downloads. May I read it to see how it handled the pointer problem and the toolchain?
+
+If you're happy with the PC-first approach, say so and I'll start counting.
+
+## User
+
+Check to make sure devkitPro isn't on GitHub. Then move to writing the PC first approach
+
+- tool `Bash`: Check GitHub for devkitPro downloads
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; cat Makefile.ps2; ls src include tools/ps2 | head -150; grep -n "PC\b\|PC build\|tr_check\|host" "docs/Planning Doc.md" 
+
+- tool `Bash`: Check where devkitPro's build scripts fetch from
+
+## Claude
+
+No prebuilt Linux devkitPro toolchain is on GitHub. Now for step 1 of the PC approach. First I'll see what already goes through memory macros, since that decides how much has to change.
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; head -60 include/gba_tr.h; head -30 include/gstate.h; ls src/auto | head; wc -l src/*.c src/lttp/*.c | tail -1; wc -l sr
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; sed -n 1,30p tools/thumb2c.py; echo ----; sed -n 1,35p tools/gstate2c.py; echo ----; sed -n 50,100p "docs/Planning Doc.m
+
+- tool `Bash`: Count what breaks when compiling the game as 64-bit
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; sed -n 35,90p include/gstate.h; grep -n "RD32\|R32\|define" include/auto.h | head -20; grep -m8 -n "W32\|R32\|RD32" src/
+
+## Claude
+
+The count turned up something that could change the approach, so I'm recording both in the plan.
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad python3 - <<'E' p
+

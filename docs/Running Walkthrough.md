@@ -1926,3 +1926,8 @@ uploads none stale. PCSX2 runs for screenshots now pass `--set "AspectRatio=16:9
 **Result (PCSX2):** upload 1.49 M to 0.69 M, swaps 0.90 M to 0.45 M; rendering 3.73 M, game 2.86 M: 6.59 M, still 30 fps
 (60 needs 4.9 M). PCSX2 does not model the EE's data cache, so the console may differ for memory-bound parts like these.
 Not yet run on the console.
+
+## Step 78: Switch port, first look (2026-12-02)
+
+The user moved on to the Switch port. Measured what a 64-bit build breaks (host GCC, syntax only) and checked GitHub for
+devkitPro: results and a second approach (run translated code) in the planning doc's Switch section. Nothing built yet.

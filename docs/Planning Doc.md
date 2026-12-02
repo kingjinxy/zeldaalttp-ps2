@@ -393,11 +393,11 @@ riskiest); PCSX2 most likely ignores SYNCH/SYNCV changes (test on hardware only)
 makes it exact. Simpler alternative with no register changes: keep 59.94 Hz and skip showing one game frame every
 4.6 s (works in PCSX2 too; a visible hitch while scrolling). If taken: start with 480p as a build option.
 
-## Planned, later: a Nintendo Switch homebrew port (user, 2026-12-01)
+## A Nintendo Switch homebrew port (user, 2026-12-01; started 2026-12-02)
 
-An addition to the PS2 port, not a replacement: the PS2 build and its matching/compare checks must not change. Nothing is
-started; this waits until the PS2 port is through its current phase (Links 5-8 with their own sprites and palettes, the
-8-player frame rate, multitap), because the memory change below touches almost every file.
+An addition to the PS2 port, not a replacement: the PS2 build and its matching/compare checks must not change. On
+2026-12-02 the user moved on to it. PS2 work still open then: Links 5-8 with their own sprites and palettes, the 8-player
+stage at 30 fps (walkthrough step 77, not yet run on the console), multitap. No devkitPro is installed on the VM yet.
 
 - **Target:** a `.nro` (devkitPro: devkitA64 + libnx) run from the Homebrew Menu on a console with custom firmware, and
   testable in a Switch emulator on the PC. The player supplies the ROM (read from the SD card), as on the PS2.
@@ -419,6 +419,21 @@ started; this waits until the PS2 port is through its current phase (Links 5-8 w
 - **Order of work:** (1) prove the base-plus-offset memory model on the PC build; (2) the Switch platform layer with the mGBA
   renderer; (3) controllers and 8 players; (4) a GPU renderer, with the grid options compared on 2026-11-30 (3:2 pictures at
   1.5x on 720p and 2.25x on 1080p, or stretched to fill the cell; nearest 4x then bilinear).
+
+### Step 1 results (2026-12-02): what a 64-bit build breaks
+
+- `src/*.c`, `src/lttp/*.c` (the PS2-filtered copies) with host GCC 14, `-m64 -fsyntax-only`: 28 layout asserts fail, 57
+  pointer-to-int and 87 int-to-pointer casts warn. This undercounts: a struct read from GBA memory with a pointer member
+  compiles and is silently wrong. About 42 of 140 struct/union definitions have pointer members (rough regex count).
+- `data/*.s` and `asm/*.s` hold about 5,800 `.4byte symbol` words: 32-bit pointers that C reads from ROM tables.
+- **Another option (d), not tried:** run the whole game as translated code. `tools/gstate2c.py` turns compiled Thumb
+  into C that keeps every address in a `u32` and accesses memory only through `R8`..`W32` (`include/auto.h`), so a
+  base-plus-offset memory model is a change to those macros. Translating a compile of the current C (agbcc, with the
+  port's changes) would keep source edits such as the shared world working. Unknowns: that gstate2c handles every
+  function (it has been run on the 603 hand-written or layout-bound ones), its speed, and the table that maps GBA
+  function addresses to host functions. The cost: the Switch build doesn't compile the decompiled C natively.
+- devkitPro on GitHub (checked 2026-12-02): `libnx` is source only; `buildscripts` releases carry no binaries and the
+  script downloads its sources from downloads.devkitpro.org. No prebuilt Linux toolchain there.
 
 ## Open decisions
 - Decided (2026-11-16): automatic Thumb-to-C translation for the not-yet-decompiled functions, so Phase 3
