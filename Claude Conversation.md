@@ -27836,3 +27836,89 @@ The speed measurement takes another nine minutes.
 
 - tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad cat >> "docs/Runn
 
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; git add "Claude Conversation.md" "docs/Running Walkthrough.md" src/ps2/gsrender.c src/ps2/ps2.ld src/ps2/tlb.c && git co
+
+- tool `PushNotification`: 
+
+## Claude
+
+Shared room strips are in and committed as `0f838fe` (`make compare` OK). They draw exactly the same picture and make rendering cheaper, but **the stage is still at 30 fps**. I haven't run it on the console.
+
+| Per frame, PCSX2 (EE cycles) | Original | Last commit | Now |
+|---|---|---|---|
+| Rendering, all screens | 11.7 M | 5.55 M | 4.51 M |
+| of which backgrounds | 8.2 M | 2.9 M | 1.7 M |
+| Game logic | 3.3 M | 3.3 M | 3.3 M |
+| **Total** | **15 M** | **8.9 M** | **7.8 M** |
+| Frame rate | 15 fps | 30 fps | 30 fps |
+
+**How it works:** the room is cut into 16-tile strips, each built once per frame in room coordinates. Every screen points at the strips it can see and only shifts them to its camera position. A strip is rebuilt for a screen whose room differs, which happens because a few cells are different for each player.
+
+**Check:** I redrew screens without strips and compared them pixel by pixel. All 570 comparisons that used strips matched.
+
+**A problem I caught:** my first version made the program's memory run into the area where the ROM is loaded, and the build didn't complain. The strips now live in unused memory higher up, and the build fails if this happens again.
+
+The saving was about 1 M cycles, less than the 2 M I estimated. 60 fps needs the total under 4.9 M, so another 2.9 M has to go. The two biggest costs left are:
+- **Game logic, 3.3 M:** not profiled yet.
+- **Tile upload, 1.5 M:** mostly comparing video memory for each of the 8 screens. Tracking which parts the game writes would avoid most of that.
+
+Even removing the whole upload cost wouldn't reach 60 fps without cutting game logic too. I suggest trying this build on the console with `./build-and-deploy`, since it has the new drawing method that only PCSX2 has run so far. After that, I'd profile the game logic.
+
+## User
+
+Why do the screenshots you provided seem to have the wrong aspect ratio? Each GBA screen looks too narrow
+
+- tool `Bash`: cd /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; python3 -I -c " from PIL import Image im=Image.open('st
+
+- tool `SendUserFile`: 
+
+## Claude
+
+The screenshots were stretched. The port draws a 1280×720 frame, but PCSX2 saved it as 1280×960 because its aspect ratio setting is "Auto 4:3/3:2", so it treated the picture as 4:3. Everything came out a third taller than it should be, which makes each screen look too narrow. I should have noticed that before showing them to you.
+
+I've sent the same frame resized back to 1280×720, where each cell is about 426×240 with square pixels. Because it's resized from the stretched image, a few fine details may differ slightly from the true frame.
+
+This affects only how PCSX2 displayed and saved the picture, not what the port draws. My pixel comparisons read the PS2's video memory directly, so they aren't affected either. On a TV showing 720p as 16:9, the proportions should be correct.
+
+For correct proportions in PCSX2 itself, set the aspect ratio to 16:9. For my own runs I can pass `--set "AspectRatio=16:9"`, which leaves your settings unchanged.
+
+## User
+
+Let's proceed with other optimizations
+
+## Claude
+
+I'll start by measuring, because I haven't looked inside the game's 3.3 M at all. In the shared world it covers one world update, seven per-player view passes and the memory swaps between them. I'm adding temporary counters to split it up.
+
+- tool `Bash`: Profile the game logic's parts in PCSX2
+
+## Claude
+
+The profiling run takes about nine minutes.
+
+- tool `Bash`: cat /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/tasks/brenn2dqz.output
+
+- tool `Bash`: Measure 128-bit compare and swap copies in PCSX2
+
+## Claude
+
+Both changes are being measured now, which takes about nine minutes. All the swapped ranges are multiples of 4 bytes, so the new copy handles them.
+
+- tool `Bash`: cat /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/tasks/bdw9ultm6.output
+
+- tool `Bash`: Verify the new compare and copy routines in PCSX2
+
+## Claude
+
+The correctness run takes about nine minutes.
+
+- tool `Bash`: cat /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/tasks/bvbez0f82.output
+
+## Claude
+
+The checks passed: 16.5 million swap copies with none wrong, and 74,000 uploads with none stale. Now I'll rebuild without the checks, write it up and commit.
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad git diff --stat s
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/fast.png
+

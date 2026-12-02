@@ -1912,3 +1912,17 @@ the ROM at 0x01000000, and the link said nothing. Caught with `nm` before runnin
 **Result (PCSX2, 8-player stage, per frame):** rendering 5.55 M to 4.51 M EE cycles (backgrounds 2.9 M to 1.7 M), game
 3.3 M: 7.8 M, still 30 fps. 60 fps needs 4.9 M: the upload comparison (1.5 M) and the game's 3.3 M are now the largest
 parts. Not yet run on the console.
+
+## Step 77: 128-bit compare and swap copies; the game's 3.3 M split up (2026-12-02)
+
+**Profile** (temporary counters in `shared.c`, 8-player stage, EE cycles per frame): of the game's 3.3 M, the 8 per-player
+memory swaps 0.90 M, redrawing the entities for the 7 other views 0.79 M, their sprite lists 0.38 M, the rest of the view
+passes 0.09 M, leaving about 1.15 M for the world update and everything else.
+
+**Change:** the tile rows are compared (`gsrender.c` `row_changed`) and the overlay ranges copied (`shared.c` `copy`) 16
+bytes at a time with `lq`/`pxor`/`sq`. A temporary build checked each with `memcmp`: 16.5 M copies none wrong, 74,000
+uploads none stale. PCSX2 runs for screenshots now pass `--set "AspectRatio=16:9"` (the default saved 720p frames as 4:3).
+
+**Result (PCSX2):** upload 1.49 M to 0.69 M, swaps 0.90 M to 0.45 M; rendering 3.73 M, game 2.86 M: 6.59 M, still 30 fps
+(60 needs 4.9 M). PCSX2 does not model the EE's data cache, so the console may differ for memory-bound parts like these.
+Not yet run on the console.

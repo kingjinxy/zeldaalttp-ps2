@@ -176,20 +176,25 @@ static u32 sBlankGen;     // bumped when a BG tile's entry in it changes
 
 // Tiles go up a row of 32 (1 KB, texture rows 8k .. 8k + 7) at a time, and only the rows that differ from what the GS
 // already holds (sShadow): between screens of one shared world, and between frames, few do.
-static u32 sShadow[3072 * 8];
+static u32 sShadow[3072 * 8] __attribute__((aligned(16)));
 static int sShadowValid;
 
 static int row_changed(int k)
 {
-    const u32 *a = (const u32 *)VRAM + k * 256, *b = sShadow + k * 256;
-    u32 i;
+    const u32 *a = (const u32 *)VRAM + k * 256, *b = sShadow + k * 256, *end = a + 256;
+    u32 diff;
     if (!sShadowValid)
         return 1;
-    for (i = 0; i < 256; i += 8)
-        if ((a[i] ^ b[i]) | (a[i + 1] ^ b[i + 1]) | (a[i + 2] ^ b[i + 2]) | (a[i + 3] ^ b[i + 3]) |
-            (a[i + 4] ^ b[i + 4]) | (a[i + 5] ^ b[i + 5]) | (a[i + 6] ^ b[i + 6]) | (a[i + 7] ^ b[i + 7]))
-            return 1;
-    return 0;
+    do {  // 64 bytes of each at a time, in 128-bit registers
+        __asm__ volatile("lq $8, 0(%1)\n lq $9, 0(%2)\n lq $10, 16(%1)\n lq $11, 16(%2)\n"
+                         "lq $12, 32(%1)\n lq $13, 32(%2)\n lq $14, 48(%1)\n lq $15, 48(%2)\n"
+                         "pxor $8, $8, $9\n pxor $10, $10, $11\n pxor $12, $12, $13\n pxor $14, $14, $15\n"
+                         "por $8, $8, $10\n por $12, $12, $14\n por $8, $8, $12\n"
+                         "pcpyud $9, $8, $8\n or $8, $8, $9\n dsrl32 $9, $8, 0\n or %0, $8, $9\n"
+                         : "=r"(diff) : "r"(a), "r"(b) : "$8", "$9", "$10", "$11", "$12", "$13", "$14", "$15", "memory");
+        a += 16, b += 16;
+    } while (!diff && a < end);
+    return diff != 0;
 }
 
 static void upload(void)

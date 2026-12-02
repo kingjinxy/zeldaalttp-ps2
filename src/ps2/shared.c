@@ -65,6 +65,20 @@ void *ps2_shared_ptr(int inst, u32 off)
     return live(off);
 }
 
+// n bytes (a multiple of 4) between two places with the same alignment mod 16, as the live and saved blocks have: 16
+// bytes at a time (the swaps of a frame move 670 KB)
+static void copy(void *dst, const void *src, u32 n)
+{
+    u32 *d = dst;
+    const u32 *s = src;
+    for (; n && ((u32)d & 15); n -= 4)
+        *d++ = *s++;
+    for (; n >= 16; n -= 16, d += 4, s += 4)
+        __asm__ volatile("lq $8, 0(%1)\n sq $8, 0(%0)" : : "r"(d), "r"(s) : "$8", "memory");
+    for (; n; n -= 4)
+        *d++ = *s++;
+}
+
 // put player inst's per-player bytes in the live block (the holder's go back to its saved block). keep_stack: not the
 // IWRAM stack top (0x03007B00-0x03007FFF), for a switch in the middle of a frame (AS_PLAYER), whose code runs on it
 static void overlay_swap_k(int inst, int keep_stack)
@@ -76,8 +90,8 @@ static void overlay_swap_k(int inst, int keep_stack)
         u32 a = sOverlay[r][0], n = sOverlay[r][1] - a;
         if (keep_stack && a >= 0x47B00 && a < 0x48000)
             continue;
-        memcpy(SAVED(sHolder) + a, live(a), n);
-        memcpy(live(a), SAVED(inst) + a, n);
+        copy(SAVED(sHolder) + a, live(a), n);
+        copy(live(a), SAVED(inst) + a, n);
     }
     sHolder = ps2_cur_instance = inst;
 }
