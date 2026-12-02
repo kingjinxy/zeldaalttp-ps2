@@ -28286,3 +28286,84 @@ The whole session runs: **40,000 frames with two linked players**, matching mGBA
 
 - tool `SendUserFile`: 
 
+## Claude
+
+**The translated game now plays your two-player session.** Two linked players go through the lobby and stage map into a stage, and keep playing for 40,000 frames without errors. It's committed as `8f2c2a7`, and `make compare` is OK. I've sent the stage comparison image.
+
+| Frames compared with mGBA, both screens | Identical | Differences |
+|---|---|---|
+| Menus and lobby | 14 of 16 | 305 pixels on each screen as the clouds clear |
+| Entering and playing the stage (2000–7700) | 13 of 14 | 2 pixels |
+| Rest of the session (10000–40000) | 12 of 14 | 30 and 16 pixels at the last one |
+
+I haven't looked into what causes those differing pixels.
+
+**Speed on this PC:** 0.37 ms per frame for both players, against 16.7 ms available at 60 fps. About 0.16 ms is the game and the rest is drawing. The Switch's processor is much slower than this PC's and 8 players cost more, so this is encouraging but not proof.
+
+**About the pink shapes I flagged in the PS2 screenshots:** pink figures like them appear in mGBA's frames too, so they're most likely one of the game's characters, not a bug.
+
+**What this shows:** translated code can run Four Swords on a 64-bit machine, without converting the C code by hand.
+
+**Still open:**
+- **Your PS2 changes:** this is the original game. The shared world, 8 players and wide view need translating from your modified C, which may expose new problems.
+- **Sound:** there's none yet, as on the PS2.
+- **The Switch itself:** nothing has been built for it.
+
+**Which should come next?**
+1. **Translate your modified code (my recommendation).** It's the biggest remaining unknown and needs no new tools.
+2. **Get onto the Switch first.** Install devkitPro and run this two-player version there, to learn the real speed early. For this I'd need your OK to download from `downloads.devkitpro.org`, or you could install it yourself.
+
+## User
+
+Let's translate the modified code
+
+## Claude
+
+I'll start by finding out what exactly the PS2 port changes in the game's C code, since that decides how it can be compiled for the GBA's processor.
+
+- tool `Bash`: Survey the port's changes to game code
+
+- tool `Bash`: Read the build filters and matching build settings
+
+- tool `Bash`: List the functions the port modifies
+
+- tool `Bash`: Read how the ROM is compiled and linked
+
+- tool `Bash`: Build the port's ROM image with moved arrays and changed functions
+
+- tool `Bash`: Show the linker's error
+
+- tool `Bash`: Fix the section layout and check the calls
+
+- tool `Bash`: Translate the port's ROM and build the host
+
+- tool `Bash`: Look up the unresolved calls and fix aliases
+
+- tool `Bash`: Build the port version and replay the session against mGBA
+
+- tool `Bash`: Check what the run is doing
+
+## Claude
+
+The port build stops making progress after frame 300, so it's stuck in a loop somewhere. I'll stop it and look in a debugger.
+
+- tool `TaskStop`: 
+
+- tool `Bash`: Interrupt the stuck run and get a backtrace
+
+- tool `Bash`: Find where it hangs
+
+- tool `Bash`: Read the looping function
+
+- tool `Bash`: Check the menu patch and the relinked image
+
+- tool `Bash`: Fix the menu patch offset and replay
+
+## Claude
+
+With the moved arrays and the eight replaced functions, two-player play matches mGBA exactly as well as the unmodified translation did, down to the same pixel counts. I'll commit this step.
+
+- tool `Bash`: Document and commit the translated port changes
+
+- tool `PushNotification`: 
+

@@ -1974,3 +1974,23 @@ identical (frame 1300, clouds clearing: 305 pixels); frames 2000-7700: 13 of 14 
 10000-40000: 12 of 14 identical, frame 40000 differs by 30 and 16 pixels. Causes of the differing pixels not looked at.
 **Speed on the PC:** 0.37 ms a frame for two players over 40,001 frames (game 0.16, mGBA's renderer 0.21). Not measured on
 an ARM CPU; no sound.
+
+## Step 82: the port's changed game code, translated (2026-12-02)
+
+`tools/switch/portrom.py OUT` (after `make compare`): the original objects relinked with `tools/ps2/moved.py`'s arrays at
+0x04001000 and the per-player pointer tables with room for 8 at 0x087F0000 (layout unchanged, 575 words differ); the 8
+functions whose C differs in the port (`AS_PLAYER`, `C80_PLAYER` in `fs_game.c`; `sub_08012824` in `file_select.c`)
+compiled with `-DPLATFORM_SWITCH` by agbcc and linked into unused ROM space with every reference going to the original.
+Then `rom2c.py OUT2 OUT` (each original replaced by the copy), compile `code*.c` and `table.c` as `check.sh` does, and
+`boot.sh OUT2`; run `boot OUT/port.gba`.
+
+**Tried:** the linker's veneers (the copies are further than a Thumb `bl` reaches) are looked through by name, the hook
+ones are named `__X_from_thumb`; the first Four-Swords-only patch used a wrong offset (0x427374 for 0x427334), so the game
+entered A Link to the Past and looped.
+
+**Result:** the recorded two-player session, 40,000 frames: the same pixel differences against mGBA as the unmodified
+translation (18 of 20 compared frames identical; 30 and 16 pixels at frame 40,000). 0.38 ms a frame. This exercises the
+moved memory, not the new behaviour of the 8 functions: `AS_PLAYER` is only "is it me?" here.
+
+**Not done:** the shared world, 8 players and the wide view are platform code (`src/ps2/shared.c`, `video.c`), written
+against mapped GBA addresses with native pointers; the PC host needs them rewritten with its memory accessors.

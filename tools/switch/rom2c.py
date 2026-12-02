@@ -3,7 +3,9 @@
 decoder on the linked bytes: no relocations, every address a number), so a 64-bit host runs it with a memory model of
 its own (tools/switch/rt.h).
 
-    python3 tools/switch/rom2c.py OUTDIR      # needs zeldaalttp.elf and baserom.gba
+    python3 tools/switch/rom2c.py OUTDIR [PORTDIR]   # needs zeldaalttp.elf and baserom.gba
+
+PORTDIR (tools/switch/portrom.py): translate the port's ROM instead, with its changed functions in place of the originals.
 """
 import os, subprocess, sys
 
@@ -14,10 +16,13 @@ import gstate2c as g  # noqa: E402
 BASE, CODE_END, PER_FILE = 0x08000000, 0x08137B04, 300
 out = sys.argv[1]
 os.makedirs(out, exist_ok=True)
-rom = open(os.path.join(ROOT, "baserom.gba"), "rb").read()[:CODE_END - BASE]
+port = sys.argv[2] if len(sys.argv) > 2 else None
+ROMFILE = port + "/port.gba" if port else os.path.join(ROOT, "baserom.gba")
+rom = open(ROMFILE, "rb").read()
 names = {}  # offset -> symbol name, of every Thumb function
 labels = set()
-for l in subprocess.run(["arm-none-eabi-readelf", "-sW", os.path.join(ROOT, "zeldaalttp.elf")], capture_output=True,
+aliases = {}  # every function name -> offset
+for l in subprocess.run(["arm-none-eabi-readelf", "-sW", port + "/moved.elf" if port else os.path.join(ROOT, "zeldaalttp.elf")], capture_output=True,
                         text=True, check=True).stdout.splitlines():
     p = l.split()
     if len(p) >= 8 and p[7].startswith("_08"):  # a label: jump tables and other functions come in here
@@ -26,17 +31,43 @@ for l in subprocess.run(["arm-none-eabi-readelf", "-sW", os.path.join(ROOT, "zel
         a = int(p[1], 16)
         if a & 1 and BASE <= a - 1 < CODE_END:
             names.setdefault(a - 1 - BASE, p[7])
+            aliases[p[7]] = a - 1 - BASE
 starts = sorted(names)
-ends = dict(zip(starts, starts[1:] + [len(rom)]))
+ends = dict(zip(starts, starts[1:] + [CODE_END - BASE]))
+overrides, veneers, byName = {}, {}, {}
+if port:
+    byName = aliases
+    for l in open(port + "/overrides.txt"):
+        old, new, end, n = l.split()
+        old, new, end = int(old, 16) - BASE, int(new, 16) - BASE, int(end, 16) - BASE
+        overrides[old] = new
+        names[new], ends[new] = n, end
+    veneers = {int(a, 16) - BASE: n for a, n in (l.split() for l in open(port + "/veneers.txt"))}
+    starts = sorted(set(starts) | set(overrides.values()))
 fn = {o: "f_%08X" % (BASE + o) for o in starts}  # unique names (the ELF has repeated static ones)
 gsnames = set(fn.values())
 g.RAM_CODE_CHECK = False
-g.raw_call_name = lambda name, start, t: (names[t] if names.get(t, "").startswith("_call_via_") else fn.get(t))
+HOOKS = ["hook_ps2_as_player", "hook_ps2_as_player_end"]  # boot.c
+gsnames |= set(HOOKS)
+
+
+def call_name(name, start, t):
+    if t in veneers:  # a copy's call into the original ROM, too far for a bl
+        n = veneers[t]
+        if n.startswith("_call_via_"):
+            return n
+        if "hook_" + n in HOOKS:
+            return "hook_" + n
+        t = byName[n]
+    return names[t] if names.get(t, "").startswith("_call_via_") else fn.get(t)
+
+
+g.raw_call_name = call_name
 
 taken = {a - BASE for a in labels if BASE <= a < CODE_END}
 # and every address in the code that a ROM word names (function pointers, jump tables, code kept as bytes); data that
 # only looks like one doesn't decode from there and is dropped
-whole = open(os.path.join(ROOT, "baserom.gba"), "rb").read()
+whole = rom
 for o in range(0, len(whole) - 3, 4):
     a = int.from_bytes(whole[o:o + 4], "little")
     if BASE + 0xC0 <= a < CODE_END:
@@ -48,6 +79,10 @@ for o in starts:  # pass 1: branches into other functions are entries there
         pass
 done, failed, swis = [], [], set()
 for o in starts:
+    if o in overrides:  # the port's version, wherever the original is called from
+        done.append((o, ["", "void gs_%s(u32 e) { if (e) gstate_bad(0x%08Xu + e); gs_%s(0); }"
+                         % (fn[o], BASE + o, fn[overrides[o]])], {0}))
+        continue
     try:
         body, entries, _ = g.translate(rom, {}, o, ends[o], fn[o], taken, gsnames, set(), swis, "rom")
     except Exception as e:  # shortcut: any decoder error counts as "not translated"; the report lists the reasons
@@ -57,7 +92,7 @@ for o in starts:
 
 ok = {o for o, _, _ in done}
 head = ['#include "rt.h"']
-head += ["void gs_%s(u32);" % fn[o] for o in starts]
+head += ["void gs_%s(u32);" % fn[o] for o in starts] + ["void gs_%s(u32);" % h for h in HOOKS]
 head += ["#define %s__base ((u8 *)0x%08Xu)" % (fn[o], BASE + o) for o in starts]
 head += ["#define gstate_swi_rom_%X() gba_swi(0x%X, &gCpu.r[0], &gCpu.r[1], &gCpu.r[2], &gCpu.r[3])" % (k, k) for k in sorted(swis)]
 open(os.path.join(out, "funcs.h"), "w").write("\n".join(head) + "\n")

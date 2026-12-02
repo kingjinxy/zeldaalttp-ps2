@@ -953,7 +953,7 @@ extern u16 gUnknown_03000208[];
 extern u8 gLCDRegisterBuffer;  // this GBA's player number (0-3)
 // "is player p this GBA?", for code that does something for the local player only. The PS2 shared world runs it for
 // any player: AS_PLAYER puts that player's own memory in place (src/ps2/shared.c), AS_PLAYER_END puts it back.
-#ifdef PLATFORM_PS2
+#if defined(PLATFORM_PS2) || defined(PLATFORM_SWITCH)
 int ps2_as_player(int p);
 void ps2_as_player_end(void);
 #define AS_PLAYER(p) ps2_as_player(p)
@@ -1185,7 +1185,7 @@ extern struct Struct03006C80 gUnknown_03006C80;
 // gUnknown_03006C80's per-player fields for players 5-8 (PS2: a second struct in the spare page after the moved arrays,
 // src/ps2/tlb.c; its shared fields unused). The fields sit between shared ones and asm reaches them by base + offset,
 // so players 1-4 stay in place. C80_PLAYER(field, i) is player i's entry; the GBA build gets the original expression.
-#ifdef PLATFORM_PS2
+#if defined(PLATFORM_PS2) || defined(PLATFORM_SWITCH)
 #define gUnknown_03006C80_hi (*(struct Struct03006C80 *)0x04001680)
 #define C80_PLAYER(field, i) (*((i) < 4 ? &gUnknown_03006C80.field[i] : &gUnknown_03006C80_hi.field[(i) - 4]))
 #else

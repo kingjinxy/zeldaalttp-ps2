@@ -22,6 +22,7 @@ static u8 rom[0x1000000], junk[64];
 static struct Gba {
     u8 ewram[0x40000], iwram[0x8000], io[0x400], pal[0x400], vram[0x18000], oam[0x400], eeprom[8192];
     u32 eepromAt;
+    u8 moved[0x1000];  // 0x04001000: the arrays the port moves out of the GBA's RAM (tools/ps2/moved.py)
     struct Cpu cpu;  // while another one runs
     struct GBAVideoSoftwareRenderer renderer;
     color_t pixels[256 * 160];
@@ -61,7 +62,12 @@ static u8 *mem(u32 a)
     switch (a >> 24) {
     case 2: return ewram + (a & 0x3FFFF);
     case 3: return iwram + (a & 0x7FFF);
-    case 4: if ((a & 0xFFFFFF) < 0x400) return io + (a & 0x3FF); break;
+    case 4:
+        if ((a & 0xFFFFFF) < 0x400)
+            return io + (a & 0x3FF);
+        if ((a & 0xFFFFFF) - 0x1000 < 0x1000)
+            return G->moved + (a & 0xFFF);
+        break;
     case 5: return pal + (a & 0x3FF);
     case 6: a &= 0x1FFFF; return vram + (a >= 0x18000 ? a - 0x8000 : a);
     case 7: return oam + (a & 0x3FF);
@@ -338,7 +344,7 @@ static const struct Entry *find(u32 a)
 void gstate_run(u32 a)
 {
     const struct Entry *f;
-    if ((a >> 20) == 0x087) {  // recordings/fs_only.gba's one added function (src/fs_only.c): start Four Swords
+    if ((a & ~1u) == 0x087E0020) {  // portrom.py's mode table entry (src/fs_only.c): start Four Swords
         gCpu.r[15] = 0x08030E0C | 1;
         a = gCpu.r[15];
     }
@@ -366,6 +372,17 @@ u32 gba_untranslated(const char *name)
     die("%08x", a);
     return 0;
 }
+
+// ---- the changed functions' calls to the port (portrom.py, rom2c.py) -------------------------------------------------
+
+void gs_hook_ps2_as_player(u32 e)  // AS_PLAYER (include/variables.h): is it me?
+{
+    (void)e;
+    gCpu.r[0] = R8(0x03000414) == gCpu.r[0];
+    gCpu.r[15] = gCpu.r[14];
+}
+
+void gs_hook_ps2_as_player_end(u32 e) { (void)e, gCpu.r[15] = gCpu.r[14]; }
 
 // ---- video -----------------------------------------------------------------------------------------------------------
 
