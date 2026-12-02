@@ -28160,3 +28160,73 @@ Now **1,409 calls match, 5 differ (the BIOS reads) and 25 are skipped**. I'll wr
 
 - tool `Bash`: Document the experiment and commit it
 
+- tool `PushNotification`: 
+
+## Claude
+
+**The translated route works well enough to pursue.** I translated the whole original ROM into C, built it as a 64-bit program and replayed calls recorded from mGBA playing your session. It's committed as `cc2d802`, and `make compare` is OK.
+
+| Replay of 1,439 recorded calls | Count |
+|---|---|
+| Match mGBA exactly | 1,409 |
+| Differ | 5 |
+| Skipped | 25 |
+
+- **Translation:** the first pass handled 8,011 of 8,032 functions. I added more entry points afterwards.
+- **The 5 differences:** these aren't translation errors. The game computes an angle toward an object that doesn't exist, so it reads the GBA's BIOS area. My checker returns zeros there, unlike real hardware. A real Switch build would need to decide what that read returns.
+- **The 25 skips:** 14 need a BIOS function the checker lacks, 6 call code the game copies into memory at run time, and 5 jump to two addresses I haven't looked into.
+
+**What this doesn't prove yet:**
+- **Running the game:** each call was checked on its own. Nothing has booted or run frame after frame, so interrupts, sound and the copied-in code are untested.
+- **Speed:** not measured.
+- **Your changes:** I translated the original ROM, not a build with the shared world and 8 players. That's the step most likely to hold surprises.
+- **Coverage:** the recording exercises only part of the game's functions.
+
+**Next I'd boot the translated game on this PC.** It would reuse the existing graphics renderer, add the screen refresh interrupt and write frames to image files to compare with mGBA. That tests running and speed together, and still needs no Switch tools. If it works, the step after is translating your modified code, and then devkitPro.
+
+Should I go ahead with booting it?
+
+## User
+
+Yes
+
+## Claude
+
+Booting it means supplying what the GBA hardware did: interrupts, DMA, BIOS calls, saves and video. The PS2 port already has all of that, so first I'll read how it does each.
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2/src/ps2; wc -l *.c glue/*.c; cat io.c; sed -n 1,200p bios.c
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2/src/ps2; cat main.c | sed -n 20,140p; grep -n "ps2_vblank_run\|^void\|^static\|INTR\|0x7FFC\|0x7FF8\|ps2_swi\|case 0x" fr
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2/src/ps2; sed -n 150,320p glue/arm_ports.c; cat save.c | head -80; sed -n 1,60p input.c; sed -n 150,330p frame.c; grep -n 
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; sed -n 133,180p src/ps2/frame.c; cat src/ps2/link.c | sed -n 20,124p; arm-none-eabi-nm zeldaalttp.elf | grep -iE " (AgbM
+
+- tool `Bash`: Read renderer setup, startup code and input scripts
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; sed -n 14,22p asm/crt0.s; grep -n "_080000F4\b.*4byte\|^_080000F4\|^_080000F8" -A1 asm/crt0.s; grep -n "writeVideoRegist
+
+- tool `Write`: /home/alex/Documents/zeldaalttp-ps2/tools/switch/boot.c
+
+- tool `Bash`: Build the boot host and run it beside mGBA
+
+- tool `Bash`: Fix the build and boot the game
+
+- tool `Bash`: Add the EEPROM ready bit and boot again
+
+## Claude
+
+It boots and runs without errors. Now I'm comparing its frames with mGBA's.
+
+- tool `Bash`: Compare boot frames with mGBA frames
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/boot/compare.png
+
+- tool `Bash`: Look at the longer single-player input script
+
+- tool `Bash`: Compare a longer run that reaches gameplay
+
+- tool `Bash`: Document and commit the boot test
+
+- tool `PushNotification`: 
+

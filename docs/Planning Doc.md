@@ -440,6 +440,9 @@ as a 64-bit program. Of 1,439 calls recorded from mGBA (session 1), 1,409 match,
 tried: running the whole game (interrupts, ARM and RAM-copied code, the m4a mixer), speed, and translating a compile of
 the port's changed C instead of the original ROM.
 
+It boots on the PC (walkthrough step 80): menus match mGBA pixel for pixel. Next: two linked instances to reach a Four
+Swords stage, then speed in gameplay.
+
 ## Open decisions
 - Decided (2026-11-16): automatic Thumb-to-C translation for the not-yet-decompiled functions, so Phase 3
   starts now; decomp replaces it function by function.

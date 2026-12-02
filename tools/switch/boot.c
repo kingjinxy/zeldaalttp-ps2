@@ -1,0 +1,650 @@
+// Switch experiment: boots the translated game (rom2c.py) on the PC, one player, no sound. The hardware is the PS2
+// port's (src/ps2/bios.c, io.c, frame.c, glue/arm_ports.c) written against a GBA memory of its own instead of mapped
+// addresses; frames are drawn by the vendored mGBA software renderer.
+//   boot ROM FRAMES [--inputs FILE] [--lag FILE] [--shot N,N,...] [--out DIR]
+// FILE formats and frame numbers (game frames) as src/ps2/input.c.
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <mgba/internal/gba/renderers/video-software.h>
+#undef ROR  // mGBA's, for the renderer headers; auto.h has its own
+#include "rt.h"
+int ps2_view_w = 240, ps2_view_h = 160;  // the vendored renderer's view size (src/ps2/video.c)
+
+extern const struct Entry gEntries[];
+extern const int gNumEntries;
+struct Cpu gCpu;
+
+static u8 ewram[0x40000], iwram[0x8000], io[0x400], pal[0x400], vram[0x18000], oam[0x400], rom[0x1000000], eeprom[8192];
+static u8 junk[64];
+#define IO16(o) (*(u16 *)(io + (o)))
+#define IO32(o) (*(u32 *)(io + (o)))
+
+static u32 sFrame, sFrames, sWild;
+
+static void die(const char *fmt, u32 v)
+{
+    fprintf(stderr, "frame %u: ", sFrame);
+    fprintf(stderr, fmt, v);
+    fprintf(stderr, " (r0 %08x lr %08x sp %08x)\n", gCpu.r[0], gCpu.r[14], gCpu.r[13]);
+    exit(1);
+}
+
+// ---- memory ----------------------------------------------------------------------------------------------------------
+
+static u8 *mem(u32 a)
+{
+    switch (a >> 24) {
+    case 2: return ewram + (a & 0x3FFFF);
+    case 3: return iwram + (a & 0x7FFF);
+    case 4: if ((a & 0xFFFFFF) < 0x400) return io + (a & 0x3FF); break;
+    case 5: return pal + (a & 0x3FF);
+    case 6: a &= 0x1FFFF; return vram + (a >= 0x18000 ? a - 0x8000 : a);
+    case 7: return oam + (a & 0x3FF);
+    case 8: case 9: return rom + (a & 0xFFFFFF);
+    case 0x0D: memset(junk, 0, sizeof junk); junk[0] = 1; return junk;  // the EEPROM's ready bit
+    }
+    if (a >= 0x4000 && sWild++ < 16)
+        fprintf(stderr, "frame %u: access to %08x (lr %08x)\n", sFrame, a, gCpu.r[14]);
+    memset(junk, 0, sizeof junk);  // shortcut: the BIOS area and open bus read as zeros
+    return junk;
+}
+
+void *tr_ptr(u32 a, int write)
+{
+    (void)write;
+    if (a == 0x04000006)  // VCOUNT: a line further on each read, as io.c
+        IO16(6) = (IO16(6) + 1) % 228;
+    return mem(a);
+}
+
+// ---- DMA and EEPROM (io.c) -------------------------------------------------------------------------------------------
+
+static u32 sEepromAt;
+
+static u16 rd16(u32 a) { return *(u16 *)mem(a); }
+
+static void dma_run(int n)
+{
+    u32 base = 0xB0 + 12 * n, ctl = IO16(base + 10), src = IO32(base), dst = IO32(base + 4);
+    u32 count = IO16(base + 8), wide = ctl & 0x400, step = wide ? 4 : 2, i;
+    int dstep = ((ctl >> 5) & 3) == 1 ? -(int)step : ((ctl >> 5) & 3) == 2 ? 0 : (int)step;
+    int sstep = ((ctl >> 7) & 3) == 1 ? -(int)step : ((ctl >> 7) & 3) == 2 ? 0 : (int)step;
+    if (dst >> 24 == 0x0D) {  // an EEPROM command
+        u32 addr = 0, abits;
+        if (count >= 9 && (rd16(src) & 1)) {
+            abits = (rd16(src + 2) & 1) ? count - 3 : count - 67;
+            if (abits == 6 || abits == 14) {
+                for (i = 0; i < abits; i++)
+                    addr = addr << 1 | (rd16(src + 4 + 2 * i) & 1);
+                addr = (addr & 0x3FF) * 8;
+                if (rd16(src + 2) & 1)
+                    sEepromAt = addr;
+                else
+                    for (i = 0; i < 64; i++) {
+                        u8 *b = &eeprom[addr + i / 8], m = 0x80 >> (i % 8);
+                        *b = (rd16(src + 2 * (2 + abits + i)) & 1) ? (*b | m) : (*b & ~m);
+                    }
+            }
+        }
+    } else if (src >> 24 == 0x0D) {
+        for (i = 0; i < count; i++)
+            *(u16 *)mem(dst + 2 * i) = i < 4 ? 0 : (eeprom[sEepromAt + (i - 4) / 8] >> (7 - (i - 4) % 8)) & 1;
+    } else {
+        if (!count)
+            count = n == 3 ? 0x10000 : 0x4000;
+        for (; count; count--, src += sstep, dst += dstep) {
+            if (wide)
+                *(u32 *)mem(dst & ~3u) = *(u32 *)mem(src & ~3u);
+            else
+                *(u16 *)mem(dst & ~1u) = *(u16 *)mem(src & ~1u);
+        }
+    }
+    if (!(ctl & 0x200))
+        IO16(base + 10) = ctl & ~0x8000;
+}
+
+static void dma_check(u32 timing)
+{
+    int n;
+    for (n = 0; n < 4; n++) {
+        u16 ctl = IO16(0xB0 + 12 * n + 10);
+        if ((ctl & 0x8000) && ((ctl >> 12) & 3) == timing)
+            dma_run(n);
+    }
+}
+
+void tr_write(u32 a, u32 v, int size)
+{
+    u32 o = a - 0x04000000u;
+    if (a >> 24 == 8 || a >> 24 == 9 || a < 0x02000000u)  // ROM and BIOS area: the GBA ignores the store
+        return;
+    u16 oldIF = IO16(0x202);
+    u8 *p = mem(a & ~(u32)(size - 1));
+    if (size == 1)
+        *p = v;
+    else if (size == 2)
+        *(u16 *)p = v;
+    else
+        *(u32 *)p = v;
+    if (o < 0x400) {
+        if (o <= 0x203 && o + size > 0x202)  // IF: writing 1 clears the bit
+            IO16(0x202) = oldIF & ~IO16(0x202);
+        dma_check(0);
+    }
+}
+
+// ---- calls into the game ---------------------------------------------------------------------------------------------
+
+#define MAGIC 0xFFFFFFF0u
+
+static u32 call(u32 addr, u32 a0, u32 a1)
+{
+    struct Cpu save = gCpu;
+    u32 r;
+    gCpu.r[0] = a0, gCpu.r[1] = a1, gCpu.r[14] = MAGIC | 1, gCpu.r[15] = addr;
+    do
+        gstate_run(gCpu.r[15]);
+    while ((gCpu.r[15] | 1) != (MAGIC | 1));
+    r = gCpu.r[0];
+    gCpu = save;
+    return r;
+}
+
+// ---- the ARM routines the game runs from RAM (glue/arm_ports.c) ------------------------------------------------------
+
+static void arm_collide(void)  // sub_080007C4
+{
+    u32 head = R32(0x02016D50), n = head;
+    do {
+        u32 cnt = R8(n + 12), a = R32(n + 8), af = a ? R8(a + 60) : 0, p = n + 16;
+        if (cnt && (af & 0x80))
+            for (; cnt; cnt--, p += 4) {
+                u32 b = R32(p), bf = R8(b + 60);
+                struct Cpu save;
+                u32 hit;
+                if (bf < 0x80)
+                    continue;
+                if (!((bf | af) & 0x40)) {
+                    if (R8(b + 67) && R8(a + 8) == 1)
+                        continue;
+                    if (R8(a + 61) || R8(b + 61))
+                        continue;
+                }
+                save = gCpu;
+                gCpu.r[4] = a, gCpu.r[5] = b;
+                hit = call(0x08000448, gCpu.r[0], gCpu.r[1]);
+                gCpu = save;
+                if (hit) {
+                    W8(b + 65, R8(a + 64) | 0x80);
+                    W32(b + 76, a);
+                    W8(a + 65, R8(b + 64) | 0x80);
+                    W32(a + 76, b);
+                }
+            }
+        n = R32(n + 4);
+    } while (n != head);
+}
+
+static void arm_near(u32 e)  // sub_080008A8
+{
+    u32 count = 0;
+    if (R8(e + 0x3C) >= 0x80) {
+        u32 mask = R16(e + 0x5C), fl = R16(e + 0x50);
+        u16 x = R16(e + 0x32) + 0x38, y = R16(e + 0x36) + 0x38;
+        u32 head = R32(0x02016D50), n = head;
+        do {
+            u32 o = R32(n + 8);
+            if (o && R8(o + 0x3C) >= 0x80 && (R32(0x08137B10 + 4 * (R8(o + 0x3C) & 15)) & mask) &&
+                (u16)(x - R16(o + 0x32)) < 0x71 && (u16)(y - R16(o + 0x36)) < 0x71 && ((fl & R16(o + 0x50)) >> 14) &&
+                o != e) {
+                count++;
+                if (R8(n + 12) < 0x20) {
+                    W32(n + 0x10 + R8(n + 12) * 4, e);
+                    W8(n + 12, R8(n + 12) + 1);
+                }
+            }
+            n = R32(n + 4);
+        } while (n != head);
+    }
+    if (R8(e + 8) == 3)
+        W8(e + 0x6B, count);
+}
+
+static void arm_tilemap(u32 dst, u32 src)  // sub_08008FA4
+{
+    u32 c = 0x03000450;
+    u32 x0 = R16(c + 32) - R16(c + 24), x1 = x0 + R16(c + 28), y0 = R16(c + 34) - R16(c + 26), y1 = y0 + R16(c + 30);
+    u32 col, row, i, rows;
+    x1 >>= 3, x0 >>= 3, y0 >>= 3, y1 >>= 3;
+    if (x0 >= 1)
+        x0--, x1--;
+    if (y0 >= 2)
+        y0 -= 2, y1 -= 2;
+    col = (x1 & 31) * 2, row = (y1 & 31) * 2;
+    src += (x0 + y0 * 128) * 2;
+    for (rows = 24; rows; rows--, row = (row + 2) & 62, src += 256) {
+        u32 line = dst + row * 32, o = col;
+        if (src & 2) {
+            W16(line + o, R16(src));
+            o = (o + 2) & 60;
+            for (i = 0; i < 15; i++, o = (o + 4) & 60)
+                W32(line + (o & ~3u), R32(src + 2 + 4 * i));
+            W16(line + o, R16(src + 62));
+        } else {
+            for (i = 0; i < 16; i++, o = (o + 4) & 60)
+                W32(line + (o & ~3u), R32(src + 4 * i));
+        }
+    }
+}
+
+static u32 sHandlers[9];  // entity handlers by type, filled in main()
+static u32 sDelete, sAfterList1, sAfterAll;
+
+static void update_entities(void)
+{
+    u32 list;
+    W16(0x0300020A, R16(0x03000208));
+    W16(0x03000208, 0);
+    for (list = 0x03005960; list < 0x030059A0; list += 8) {
+        u32 e = R32(list + 4);
+        while (e != list) {
+            u32 t = R8(e + 8);
+            W32(0x0300044C, e);
+            call(t < 9 && sHandlers[t] ? sHandlers[t] : sDelete, e, 0);
+            if (R32(0x0300044C) == e)
+                arm_near(e);
+            e = R32(R32(0x0300044C) + 4);
+        }
+        if (list == 0x03005968)
+            call(sAfterList1, 0, 0);
+    }
+    call(sAfterAll, 0, 0);
+    W16(0x0300020A, 0);
+}
+
+// code addresses that aren't translated Thumb: the IWRAM copies and the ARM routines. Returns 1 if a port ran
+static int port(u32 a)
+{
+    switch (a & ~1u) {
+    case 0x03000E40: case 0x080007C4: arm_collide(); return 1;
+    case 0x03005AE0: case 0x080008A8: arm_near(gCpu.r[0]); return 1;
+    case 0x03000530: case 0x08008FA4: arm_tilemap(gCpu.r[0], gCpu.r[1]); return 1;
+    case 0x03006740: case 0x0800023C: case 0x08137AFC: case 0x08137B00: update_entities(); return 1;
+    case 0x02030950: {  // the copy of 0x08000318, which returns "a link packet arrived"
+        gCpu.r[0] = 0;  // shortcut: one player, no packets
+        return 1;
+    }
+    }
+    if ((a & ~1u) >= 0x03000000 && (a & ~1u) < 0x03008000) {  // other IWRAM code: the sound mixer
+        static u32 seen[8];
+        int i;
+        for (i = 0; i < 8 && seen[i] && seen[i] != a; i++)
+            ;
+        if (i < 8 && !seen[i])
+            seen[i] = a, fprintf(stderr, "frame %u: RAM code at %08x skipped\n", sFrame, a);
+        return 1;
+    }
+    return 0;
+}
+
+static const struct Entry *find(u32 a)
+{
+    int lo = 0, hi = gNumEntries - 1;
+    while (lo <= hi) {
+        int m = (lo + hi) / 2;
+        if (gEntries[m].addr == a)
+            return &gEntries[m];
+        if (gEntries[m].addr < a)
+            lo = m + 1;
+        else
+            hi = m - 1;
+    }
+    return 0;
+}
+
+void gstate_run(u32 a)
+{
+    const struct Entry *f;
+    if (port(a)) {
+        gCpu.r[15] = gCpu.r[14];
+        return;
+    }
+    f = find(a & ~1u);
+    if (!f)
+        die("no code at %08x", a);
+    f->fn(f->off);
+}
+
+void gstate_bad(u32 a) { die("jump to %08x isn't an entry", a); }
+
+// a direct call of a function that didn't translate
+u32 gba_untranslated(const char *name)
+{
+    u32 a = strtoul(name + 4, 0, 16);  // sub_ADDR
+    if (!strncmp(name, "sub_", 4) && port(a)) {
+        gCpu.r[15] = gCpu.r[14];
+        return 0;
+    }
+    fprintf(stderr, "untranslated function %s\n", name);
+    die("%08x", a);
+    return 0;
+}
+
+// ---- video -----------------------------------------------------------------------------------------------------------
+
+static struct GBAVideoSoftwareRenderer sRenderer;
+static color_t sPixels[256 * 160];
+
+static void hblank_dma(struct GBAVideoRenderer *r, int y)  // as video.c
+{
+    int n;
+    for (n = 0; n < 4; n++) {
+        u32 base = 0xB0 + 12 * n, ctl = IO16(base + 10), count = IO16(base + 8), unit, i, src = IO32(base), dst = IO32(base + 4);
+        if ((ctl & 0xB000) != 0xA000 || y == 0 || dst - 0x04000000u >= 0x56 || src < 0x02000000u)
+            continue;
+        unit = (ctl & 0x400) ? 4 : 2;
+        src += (u32)(y - 1) * count * unit * (((ctl >> 7) & 3) == 2 ? 0 : 1);
+        for (i = 0; i < count * unit; i += 2) {
+            u32 o = dst - 0x04000000u + (((ctl >> 5) & 3) == 2 ? i % unit : i);
+            u16 v = *(u16 *)mem(src + (((ctl >> 7) & 3) == 2 ? i % unit : i));
+            if (o >= 0x56)
+                continue;
+            if (y == 160)
+                IO16(o) = v;
+            else
+                r->writeVideoRegister(r, o, v);
+        }
+    }
+}
+
+static void render(void)
+{
+    struct GBAVideoRenderer *r = &sRenderer.d;
+    u32 a;
+    int y;
+    for (a = 0; a < 0x56; a += 2)
+        r->writeVideoRegister(r, a, IO16(a));
+    for (a = 0; a < 0x400; a += 2)
+        r->writePalette(r, a, *(u16 *)(pal + a));
+    for (a = 0; a < 0x200; a++)
+        r->writeOAM(r, a);
+    r->writeVRAM(r, 0);
+    for (y = 0; y < 160; y++) {
+        hblank_dma(r, y);
+        r->drawScanline(r, y);
+    }
+    hblank_dma(r, 160);
+    r->finishFrame(r);
+}
+
+// ---- frames ----------------------------------------------------------------------------------------------------------
+
+#define MAX_LINES 4096
+static u32 sInFrame[MAX_LINES], sLagFrame[MAX_LINES], sLagCount[MAX_LINES];
+static u16 sInKeys[MAX_LINES];
+static int sNIn, sNLag;
+static const char *sShots = "", *sOut = ".";
+static double sRenderTime, sStart;
+
+static double now(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec + t.tv_nsec * 1e-9;
+}
+
+static void vblank(void)  // frame.c's ps2_vblank_run
+{
+    u32 h = R32(0x03000B74), done = 0, line, vc;
+    IO16(4) |= 1;
+    IO16(0x202) |= 1;
+    dma_check(1);
+    if (h)
+        call(h, 0, 0);
+    *(u16 *)(iwram + 0x7FF8) |= 1;
+    IO16(0x202) &= ~1;
+    while ((IO16(0x200) & 4) && (IO16(4) & 0x20) && (line = IO16(4) >> 8) < 160 && !(done & (1u << (line / 8))) &&
+           (!done || line > 0)) {
+        done |= 1u << (line / 8);
+        IO16(6) = line;
+        IO16(4) = (IO16(4) & ~1) | 4;
+        IO16(0x202) |= 4;
+        vc = R32(0x03000B78);
+        if ((vc & ~1u) == 0x0800B7FC) {  // shortcut: the sound mixing interrupt: only its hand-back, as the PS2
+            IO16(4) = 0x28 | (IO16(4) & 7);
+            W32(0x03000B78, 0x0800B7A1);
+        } else if (vc)
+            call(vc, 0, 0);
+        IO16(0x202) &= ~4;
+        IO16(4) &= ~4;
+    }
+    IO16(4) |= 1;
+}
+
+static void shot(void)
+{
+    char name[512];
+    FILE *f;
+    int x, y;
+    snprintf(name, sizeof name, "%s/boot_%05u.ppm", sOut, sFrame);
+    if (!(f = fopen(name, "wb")))
+        die("can't write the shot of frame %u", sFrame);
+    fprintf(f, "P6\n240 160\n255\n");
+    for (y = 0; y < 160; y++)
+        for (x = 0; x < 240; x++) {
+            u32 c = sPixels[y * 256 + x];
+            fputc(c & 0xFF, f), fputc(c >> 8 & 0xFF, f), fputc(c >> 16 & 0xFF, f);
+        }
+    fclose(f);
+}
+
+static int wanted(u32 n)
+{
+    const char *p = sShots;
+    while (*p) {
+        char *e;
+        if (strtoul(p, &e, 10) == n)
+            return 1;
+        p = *e ? e + 1 : e;
+    }
+    return 0;
+}
+
+static void frame(void)  // one VBlankIntrWait: the frame is done
+{
+    static int in, lag;
+    double t;
+    u32 k;
+    while (lag < sNLag && sLagFrame[lag] <= sFrame + 1) {
+        if (sLagFrame[lag] == sFrame + 1)
+            for (k = 0; k < sLagCount[lag]; k++)
+                vblank();
+        lag++;
+    }
+    vblank();
+    t = now();
+    render();
+    sRenderTime += now() - t;
+    sFrame++;
+    if (wanted(sFrame))
+        shot();
+    while (in < sNIn && sInFrame[in] <= sFrame)
+        IO16(0x130) = 0x3FF & ~sInKeys[in], in++;
+    if (sFrame >= sFrames) {
+        double all = now() - sStart;
+        printf("%u frames in %.2f s: %.2f ms a frame (game %.2f, drawing %.2f)\n", sFrame, all, all * 1000 / sFrame,
+               (all - sRenderTime) * 1000 / sFrame, sRenderTime * 1000 / sFrame);
+        exit(0);
+    }
+}
+
+// ---- BIOS calls (bios.c) ---------------------------------------------------------------------------------------------
+
+static void lz77_or_rl(u32 src, u32 dst, int isRl, int vramMode)
+{
+    u32 n = R32(src) >> 8, o = 0;
+    u8 *out = calloc(1, n + 256);
+    src += 4;
+    while (o < n) {
+        u8 f = R8(src);
+        src++;
+        if (isRl) {
+            u32 len = (f & 0x7F) + ((f & 0x80) ? 3 : 1);
+            u8 v = 0;
+            if (f & 0x80)
+                v = R8(src), src++;
+            while (len-- && o < n) {
+                if (!(f & 0x80))
+                    v = R8(src), src++;
+                out[o++] = v;
+            }
+        } else {
+            int b;
+            for (b = 0; b < 8 && o < n; b++, f <<= 1) {
+                if (f & 0x80) {
+                    u32 len = (R8(src) >> 4) + 3, d = ((R8(src) & 15) << 8 | R8(src + 1)) + 1;
+                    src += 2;
+                    while (len-- && o < n)
+                        out[o] = out[o - d], o++;
+                } else
+                    out[o++] = R8(src), src++;
+            }
+        }
+    }
+    for (o = 0; o < n; o += vramMode ? 2 : 1)
+        if (vramMode)
+            W16(dst + o, out[o] | out[o + 1] << 8);
+        else
+            W8(dst + o, out[o]);
+    free(out);
+}
+
+static short fsine(u16 a)
+{
+    return (short)(__builtin_sinf(a * (6.2831853f / 65536.0f)) * 256.0f);
+}
+
+void gba_swi(u32 n, u32 *r0, u32 *r1, u32 *r2, u32 *r3)
+{
+    u32 i;
+    switch (n) {
+    case 0x01: return;
+    case 0x04: case 0x05: frame(); return;
+    case 0x06: {
+        s32 a = *r0, b = *r1, q = b ? a / b : 0;
+        *r0 = q, *r1 = b ? a % b : 0, *r3 = q < 0 ? -q : q;
+        return;
+    }
+    case 0x08: {
+        u32 x = *r0, r = 0;
+        while ((u64)(r + 1) * (r + 1) <= x)
+            r++;
+        *r0 = r;
+        return;
+    }
+    case 0x0B: case 0x0C: {
+        u32 src = *r0, dst = *r1, c = *r2, cnt = c & 0x1FFFFF;
+        int fill = c >> 24 & 1, word = n == 0x0C || (c >> 26 & 1), size = word ? 4 : 2;
+        if (n == 0x0C)
+            cnt = (cnt + 7) & ~7u;
+        src &= ~(u32)(size - 1), dst &= ~(u32)(size - 1);
+        for (i = 0; i < cnt; i++) {
+            u32 s = src + (fill ? 0 : i * size);
+            if (word)
+                W32(dst + i * 4, R32(s));
+            else
+                W16(dst + i * 2, R16(s));
+        }
+        return;
+    }
+    case 0x0E: {  // BgAffineSet
+        u32 src = *r0, dst = *r1, k = *r2;
+        for (; k--; src += 20, dst += 16) {
+            s32 tx = R32(src), ty = R32(src + 4);
+            s32 dx = (s32)RS16(src + 8), dy = (s32)RS16(src + 10), sx = (s32)RS16(src + 12), sy = (s32)RS16(src + 14);
+            u16 rot = R16(src + 16) & 0xFF00;
+            int s = fsine(rot), c = fsine(rot + 0x4000);
+            short pa = (c * sx) >> 8, pb = (-s * sx) >> 8, pc = (s * sy) >> 8, pd = (c * sy) >> 8;
+            W16(dst, pa), W16(dst + 2, pb), W16(dst + 4, pc), W16(dst + 6, pd);
+            W32(dst + 8, tx - (pa * dx + pb * dy));
+            W32(dst + 12, ty - (pc * dx + pd * dy));
+        }
+        return;
+    }
+    case 0x0F: {  // ObjAffineSet
+        u32 src = *r0, dst = *r1, k = *r2, stride = *r3;
+        for (; k--; src += 6, dst += stride * 4) {
+            s32 sx = (s32)RS16(src), sy = (s32)RS16(src + 2);
+            u16 rot = R16(src + 4) & 0xFF00;
+            int s = fsine(rot), c = fsine(rot + 0x4000);
+            W16(dst, (c * sx) >> 8), W16(dst + stride, (-s * sx) >> 8);
+            W16(dst + stride * 2, (s * sy) >> 8), W16(dst + stride * 3, (c * sy) >> 8);
+        }
+        return;
+    }
+    case 0x11: case 0x12: lz77_or_rl(*r0, *r1, 0, n == 0x12); return;
+    case 0x14: case 0x15: lz77_or_rl(*r0, *r1, 1, n == 0x15); return;
+    case 0x19: return;
+    }
+    die("swi %x", n);
+}
+
+// ---- main ------------------------------------------------------------------------------------------------------------
+
+#include "handlers.h"  // check.sh: addresses of the functions the ports call, from the ELF
+
+int main(int argc, char **argv)
+{
+    FILE *f;
+    int i;
+    char buf[96], k[64], *c;
+    if (argc < 3) {
+        fprintf(stderr, "usage: boot ROM FRAMES [--inputs F] [--lag F] [--shot N,N] [--out DIR]\n");
+        return 2;
+    }
+    if (!(f = fopen(argv[1], "rb")) || !fread(rom, 1, sizeof rom, f))
+        return perror(argv[1]), 1;
+    fclose(f);
+    sFrames = strtoul(argv[2], 0, 10);
+    for (i = 3; i + 1 < argc; i += 2) {
+        if (!strcmp(argv[i], "--shot"))
+            sShots = argv[i + 1];
+        else if (!strcmp(argv[i], "--out"))
+            sOut = argv[i + 1];
+        else if (!(f = fopen(argv[i + 1], "r")))
+            return perror(argv[i + 1]), 1;
+        else if (!strcmp(argv[i], "--inputs")) {
+            while (fgets(buf, sizeof buf, f) && sNIn < MAX_LINES) {
+                u16 keys = 0;
+                if (buf[0] == '#' || sscanf(buf, "%u %63s", &sInFrame[sNIn], k) != 2)
+                    continue;
+                for (c = k; *c; c++)
+                    keys |= *c == 'A' ? 1 : *c == 'B' ? 2 : *c == 's' ? 4 : *c == 'S' ? 8 : *c == 'r' ? 16 :
+                            *c == 'l' ? 32 : *c == 'U' ? 64 : *c == 'D' ? 128 : *c == 'R' ? 256 : *c == 'L' ? 512 : 0;
+                sInKeys[sNIn++] = keys;
+            }
+            fclose(f);
+        } else {
+            while (sNLag < MAX_LINES && fscanf(f, "%u %u", &sLagFrame[sNLag], &sLagCount[sNLag]) == 2)
+                sNLag++;
+            fclose(f);
+        }
+    }
+    memset(eeprom, 0xFF, sizeof eeprom);
+    set_handlers();
+    IO16(0x130) = 0x3FF;
+    GBAVideoSoftwareRendererCreate(&sRenderer);
+    sRenderer.outputBuffer = sPixels;
+    sRenderer.outputBufferStride = 256;
+    sRenderer.d.palette = (uint16_t *)pal;
+    sRenderer.d.vram = (uint16_t *)vram;
+    sRenderer.d.oam = (union GBAOAM *)oam;
+    sRenderer.d.cache = NULL;
+    sRenderer.d.init(&sRenderer.d);
+    sStart = now();
+    gCpu.r[13] = 0x03007F00;  // crt0's user stack
+    for (;;)  // AgbMain returns to switch games, as src/ps2/main.c
+        call(0x0800B085, 0, 0);
+}

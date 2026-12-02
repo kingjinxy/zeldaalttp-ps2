@@ -1948,3 +1948,16 @@ null object, reading address 0 (BIOS open bus on hardware, zeros in the checker)
 **Memory:** during the first label rebuild the OS out-of-memory killer took down the IDE. That build peaked at 1.3 GB under
 its own limit; the IDE's group had peaked at 12.2 GB. If it recurs: fewer parallel compiles, emulator runs under their own
 limit, big files off the memory-backed /tmp.
+
+## Step 80: the translated game boots on the PC (2026-12-02)
+
+`tools/switch/boot.c` + `boot.sh OUTDIR` (after `check.sh OUTDIR`): one player, no sound, the PS2 port's BIOS calls, DMA,
+EEPROM, VBlank/VCount handlers and the four ARM routines rewritten against a GBA memory of its own; mGBA's software
+renderer. Input scripts and frame numbers as on the PS2 (`tools/ps2/to_gameframes.py`).
+
+**Result:** `recordings/intro.inputs`: game frames 100, 300, 500, 700, 890 equal mGBA's pictures (5 bits a channel), logos
+to game select. 0.15 ms a frame on the PC (game 0.04, drawing 0.11): menus only, so no measure of gameplay speed.
+**Tried:** one fix, the EEPROM's ready bit (read at 0x0D000000), without which it waited forever.
+
+**Not reached:** gameplay. `tools/fs_walk.inputs` goes on into A Link to the Past, which waits on an interrupt flag rather
+than the BIOS call that ends a frame here (the PS2 port has the same limit). Four Swords needs a linked second player.
