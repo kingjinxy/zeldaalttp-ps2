@@ -1961,3 +1961,16 @@ to game select. 0.15 ms a frame on the PC (game 0.04, drawing 0.11): menus only,
 
 **Not reached:** gameplay. `tools/fs_walk.inputs` goes on into A Link to the Past, which waits on an interrupt flag rather
 than the BIOS call that ends a frame here (the PS2 port has the same limit). Four Swords needs a linked second player.
+
+## Step 81: two linked players in the translated game, through the recorded session (2026-12-02)
+
+`boot.c --players 2`: a GBA memory and a coroutine per player, the PS2's link exchange (`link.c`) and frame order. Runs the
+Four-Swords-only ROM (`recordings/fs_only.gba`; the host maps its one added menu function) with the code translated from
+the full ROM. Inputs: `tests/intro_linked.inputs` up to frame 1600, then `recordings/session1/inputs0/1` plus 1600, both
+converted to game frames with `tools/ps2/to_gameframes.py` (as the PS2 runs did).
+
+**Result:** lobby, stage map, stage and play. Compared with mGBA for both players: menus and lobby 14 of 16 frames
+identical (frame 1300, clouds clearing: 305 pixels); frames 2000-7700: 13 of 14 identical (one: 2 pixels); frames
+10000-40000: 12 of 14 identical, frame 40000 differs by 30 and 16 pixels. Causes of the differing pixels not looked at.
+**Speed on the PC:** 0.37 ms a frame for two players over 40,001 frames (game 0.16, mGBA's renderer 0.21). Not measured on
+an ARM CPU; no sound.

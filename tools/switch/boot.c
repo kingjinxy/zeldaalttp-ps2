@@ -1,12 +1,13 @@
-// Switch experiment: boots the translated game (rom2c.py) on the PC, one player, no sound. The hardware is the PS2
+// Switch experiment: boots the translated game (rom2c.py) on the PC, one or two linked players, no sound. The hardware is the PS2
 // port's (src/ps2/bios.c, io.c, frame.c, glue/arm_ports.c) written against a GBA memory of its own instead of mapped
 // addresses; frames are drawn by the vendored mGBA software renderer.
-//   boot ROM FRAMES [--inputs FILE] [--lag FILE] [--shot N,N,...] [--out DIR]
+//   boot ROM FRAMES [--players 2] [--inputs1 FILE] [--inputs FILE] [--lag FILE] [--shot N,N,...] [--out DIR]
 // FILE formats and frame numbers (game frames) as src/ps2/input.c.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <ucontext.h>
 #include <mgba/internal/gba/renderers/video-software.h>
 #undef ROR  // mGBA's, for the renderer headers; auto.h has its own
 #include "rt.h"
@@ -16,12 +17,34 @@ extern const struct Entry gEntries[];
 extern const int gNumEntries;
 struct Cpu gCpu;
 
-static u8 ewram[0x40000], iwram[0x8000], io[0x400], pal[0x400], vram[0x18000], oam[0x400], rom[0x1000000], eeprom[8192];
-static u8 junk[64];
+#define MAX_LINES 4096
+static u8 rom[0x1000000], junk[64];
+static struct Gba {
+    u8 ewram[0x40000], iwram[0x8000], io[0x400], pal[0x400], vram[0x18000], oam[0x400], eeprom[8192];
+    u32 eepromAt;
+    struct Cpu cpu;  // while another one runs
+    struct GBAVideoSoftwareRenderer renderer;
+    color_t pixels[256 * 160];
+    ucontext_t ctx;
+    int nIn, in;
+    u32 inFrame[MAX_LINES];
+    u16 inKeys[MAX_LINES];
+} sGba[2], *G = sGba;  // G: the running one
+static int sPlayers = 1;
+static ucontext_t sMain;
+#define ewram G->ewram
+#define iwram G->iwram
+#define io G->io
+#define pal G->pal
+#define vram G->vram
+#define oam G->oam
+#define eeprom G->eeprom
+#define sEepromAt G->eepromAt
 #define IO16(o) (*(u16 *)(io + (o)))
 #define IO32(o) (*(u32 *)(io + (o)))
 
 static u32 sFrame, sFrames, sWild;
+static double sRenderTime, sStart;
 
 static void die(const char *fmt, u32 v)
 {
@@ -56,12 +79,14 @@ void *tr_ptr(u32 a, int write)
     (void)write;
     if (a == 0x04000006)  // VCOUNT: a line further on each read, as io.c
         IO16(6) = (IO16(6) + 1) % 228;
+    if (a - 0x04000128 < 2 && sPlayers > 1) {  // SIOCNT: the status bits are the cable's (link.c)
+        int i = G - sGba;
+        IO16(0x128) = (IO16(0x128) & ~0x7C) | 8 | (i ? 4 : 0) | i << 4;
+    }
     return mem(a);
 }
 
 // ---- DMA and EEPROM (io.c) -------------------------------------------------------------------------------------------
-
-static u32 sEepromAt;
 
 static u16 rd16(u32 a) { return *(u16 *)mem(a); }
 
@@ -151,6 +176,8 @@ static u32 call(u32 addr, u32 a0, u32 a1)
     gCpu = save;
     return r;
 }
+
+#define LINK 0x02030790u  // the game's link state (link.c)
 
 // ---- the ARM routines the game runs from RAM (glue/arm_ports.c) ------------------------------------------------------
 
@@ -273,7 +300,11 @@ static int port(u32 a)
     case 0x03000530: case 0x08008FA4: arm_tilemap(gCpu.r[0], gCpu.r[1]); return 1;
     case 0x03006740: case 0x0800023C: case 0x08137AFC: case 0x08137B00: update_entities(); return 1;
     case 0x02030950: {  // the copy of 0x08000318, which returns "a link packet arrived"
-        gCpu.r[0] = 0;  // shortcut: one player, no packets
+        u32 t = R32(LINK + 0x28);
+        gCpu.r[0] = R8(LINK + 5);
+        W32(LINK + 0x28, R32(LINK + 0x2C));
+        W32(LINK + 0x2C, t);
+        W8(LINK + 5, 0);
         return 1;
     }
     }
@@ -307,6 +338,10 @@ static const struct Entry *find(u32 a)
 void gstate_run(u32 a)
 {
     const struct Entry *f;
+    if ((a >> 20) == 0x087) {  // recordings/fs_only.gba's one added function (src/fs_only.c): start Four Swords
+        gCpu.r[15] = 0x08030E0C | 1;
+        a = gCpu.r[15];
+    }
     if (port(a)) {
         gCpu.r[15] = gCpu.r[14];
         return;
@@ -334,9 +369,6 @@ u32 gba_untranslated(const char *name)
 
 // ---- video -----------------------------------------------------------------------------------------------------------
 
-static struct GBAVideoSoftwareRenderer sRenderer;
-static color_t sPixels[256 * 160];
-
 static void hblank_dma(struct GBAVideoRenderer *r, int y)  // as video.c
 {
     int n;
@@ -361,7 +393,7 @@ static void hblank_dma(struct GBAVideoRenderer *r, int y)  // as video.c
 
 static void render(void)
 {
-    struct GBAVideoRenderer *r = &sRenderer.d;
+    struct GBAVideoRenderer *r = &G->renderer.d;
     u32 a;
     int y;
     for (a = 0; a < 0x56; a += 2)
@@ -381,12 +413,9 @@ static void render(void)
 
 // ---- frames ----------------------------------------------------------------------------------------------------------
 
-#define MAX_LINES 4096
-static u32 sInFrame[MAX_LINES], sLagFrame[MAX_LINES], sLagCount[MAX_LINES];
-static u16 sInKeys[MAX_LINES];
-static int sNIn, sNLag;
+static u32 sLagFrame[MAX_LINES], sLagCount[MAX_LINES];
+static int sNLag;
 static const char *sShots = "", *sOut = ".";
-static double sRenderTime, sStart;
 
 static double now(void)
 {
@@ -428,13 +457,13 @@ static void shot(void)
     char name[512];
     FILE *f;
     int x, y;
-    snprintf(name, sizeof name, "%s/boot_%05u.ppm", sOut, sFrame);
+    snprintf(name, sizeof name, "%s/boot_p%d_%05u.ppm", sOut, (int)(G - sGba), sFrame);
     if (!(f = fopen(name, "wb")))
         die("can't write the shot of frame %u", sFrame);
     fprintf(f, "P6\n240 160\n255\n");
     for (y = 0; y < 160; y++)
         for (x = 0; x < 240; x++) {
-            u32 c = sPixels[y * 256 + x];
+            u32 c = G->pixels[y * 256 + x];
             fputc(c & 0xFF, f), fputc(c >> 8 & 0xFF, f), fputc(c >> 16 & 0xFF, f);
         }
     fclose(f);
@@ -452,31 +481,118 @@ static int wanted(u32 n)
     return 0;
 }
 
-static void frame(void)  // one VBlankIntrWait: the frame is done
+static void frame(void)  // one VBlankIntrWait: this player's frame is done
 {
-    static int in, lag;
-    double t;
+    static int lag[2];
+    int i = G - sGba;
     u32 k;
-    while (lag < sNLag && sLagFrame[lag] <= sFrame + 1) {
-        if (sLagFrame[lag] == sFrame + 1)
-            for (k = 0; k < sLagCount[lag]; k++)
+    while (lag[i] < sNLag && sLagFrame[lag[i]] <= sFrame + 1) {
+        if (sLagFrame[lag[i]] == sFrame + 1)
+            for (k = 0; k < sLagCount[lag[i]]; k++)
                 vblank();
-        lag++;
+        lag[i]++;
     }
     vblank();
-    t = now();
-    render();
-    sRenderTime += now() - t;
-    sFrame++;
-    if (wanted(sFrame))
-        shot();
-    while (in < sNIn && sInFrame[in] <= sFrame)
-        IO16(0x130) = 0x3FF & ~sInKeys[in], in++;
-    if (sFrame >= sFrames) {
-        double all = now() - sStart;
-        printf("%u frames in %.2f s: %.2f ms a frame (game %.2f, drawing %.2f)\n", sFrame, all, all * 1000 / sFrame,
-               (all - sRenderTime) * 1000 / sFrame, sRenderTime * 1000 / sFrame);
-        exit(0);
+    G->cpu = gCpu;
+    swapcontext(&G->ctx, &sMain);
+    gCpu = G->cpu;
+}
+
+// ---- the link cable (link.c) -----------------------------------------------------------------------------------------
+
+static void serial(const u16 *m)  // sub_0800C7E8, the game's serial interrupt handler, on G
+{
+    s32 send, recv;
+    int k;
+    IO16(0x120) = m[0], IO16(0x122) = m[1], IO16(0x124) = m[2], IO16(0x126) = m[3];
+    W8(LINK + 7, (IO16(0x128) >> 6) & 1);
+    if (m[0] == 0xFEFE && (s32)R32(LINK + 0x18) > 11) {  // a packet starts
+        u32 t = R32(LINK + 0x24);
+        W32(LINK + 0x18, (u32)-1);
+        W32(LINK + 0x24, R32(LINK + 0x28));
+        W32(LINK + 0x28, t);
+        if (R8(LINK + 4)) {
+            t = R32(LINK + 0x1C);
+            W32(LINK + 0x1C, R32(LINK + 0x20));
+            W32(LINK + 0x20, t);
+            W8(LINK + 4, 0);
+            W32(LINK + 0x14, 0);
+        }
+        W16(0x03007FF8, R16(0x03007FF8) | 0x80);
+    }
+    send = R32(LINK + 0x14);
+    if (send <= 11)
+        IO16(0x12A) = R16(R32(LINK + 0x20) + 2 * send);
+    if (send <= 12)
+        W32(LINK + 0x14, ++send);
+    recv = R32(LINK + 0x18);
+    if (recv >= 0) {
+        for (k = 0; k < 4; k++)
+            W16(R32(LINK + 0x24) + 2 * recv + 28 * k, m[k]);
+        if (recv == 11)
+            W8(LINK + 5, 1);
+    }
+    if (recv <= 11)
+        W32(LINK + 0x18, recv + 1);
+    if (R8(LINK + 0)) {
+        IO16(0x10E) = 0;
+        if (send <= 12) {
+            IO16(0x128) |= 0x80;
+            IO16(0x10E) = 0xC0;
+        }
+    }
+    W8(LINK + 9, 0);
+}
+
+static void link_exchange(void)
+{
+    u16 m[4];
+    int i, n;
+    if (sPlayers < 2)
+        return;
+    for (n = 0; n < 16; n++) {
+        G = &sGba[0];
+        if (!(IO16(0x128) & 0x80))  // did the parent start a transfer?
+            break;
+        IO16(0x128) &= ~0x80;
+        for (i = 0; i < 4; i++)
+            m[i] = i < sPlayers ? (G = &sGba[i], IO16(0x12A)) : 0xFFFF;
+        for (i = 0; i < sPlayers; i++)
+            G = &sGba[i], serial(m);
+    }
+}
+
+static void game(void)  // a coroutine per player
+{
+    gCpu = G->cpu;
+    for (;;)  // AgbMain returns to switch games, as src/ps2/main.c
+        call(0x0800B085, 0, 0);
+}
+
+static void run(void)  // main.c's loop: a game frame each, drawn; then the link
+{
+    for (;;) {
+        int i;
+        double t;
+        for (i = 0; i < sPlayers; i++) {
+            G = &sGba[i];
+            swapcontext(&sMain, &G->ctx);
+            t = now();
+            render();
+            sRenderTime += now() - t;
+            if (wanted(sFrame + 1)) {
+                sFrame++, shot(), sFrame--;
+            }
+            while (G->in < G->nIn && G->inFrame[G->in] <= sFrame + 1)
+                IO16(0x130) = 0x3FF & ~G->inKeys[G->in], G->in++;
+        }
+        link_exchange();
+        if (++sFrame >= sFrames) {
+            double all = now() - sStart;
+            printf("%u frames, %d players, in %.2f s: %.2f ms a frame (game %.2f, drawing %.2f)\n", sFrame, sPlayers, all,
+                   all * 1000 / sFrame, (all - sRenderTime) * 1000 / sFrame, sRenderTime * 1000 / sFrame);
+            exit(0);
+        }
     }
 }
 
@@ -595,13 +711,31 @@ void gba_swi(u32 n, u32 *r0, u32 *r1, u32 *r2, u32 *r3)
 
 #include "handlers.h"  // check.sh: addresses of the functions the ports call, from the ELF
 
+static void read_inputs(struct Gba *g, const char *file)
+{
+    FILE *f = fopen(file, "r");
+    char buf[96], k[64], *c;
+    if (!f)
+        perror(file), exit(1);
+    g->nIn = 0;
+    while (fgets(buf, sizeof buf, f) && g->nIn < MAX_LINES) {
+        u16 keys = 0;
+        if (buf[0] == '#' || sscanf(buf, "%u %63s", &g->inFrame[g->nIn], k) != 2)
+            continue;
+        for (c = k; *c; c++)
+            keys |= *c == 'A' ? 1 : *c == 'B' ? 2 : *c == 's' ? 4 : *c == 'S' ? 8 : *c == 'r' ? 16 : *c == 'l' ? 32 :
+                    *c == 'U' ? 64 : *c == 'D' ? 128 : *c == 'R' ? 256 : *c == 'L' ? 512 : 0;
+        g->inKeys[g->nIn++] = keys;
+    }
+    fclose(f);
+}
+
 int main(int argc, char **argv)
 {
     FILE *f;
-    int i;
-    char buf[96], k[64], *c;
+    int i, p;
     if (argc < 3) {
-        fprintf(stderr, "usage: boot ROM FRAMES [--inputs F] [--lag F] [--shot N,N] [--out DIR]\n");
+        fprintf(stderr, "usage: boot ROM FRAMES [--players 2] [--inputs F] [--inputs1 F] [--lag F] [--shot N,N] [--out DIR]\n");
         return 2;
     }
     if (!(f = fopen(argv[1], "rb")) || !fread(rom, 1, sizeof rom, f))
@@ -609,42 +743,51 @@ int main(int argc, char **argv)
     fclose(f);
     sFrames = strtoul(argv[2], 0, 10);
     for (i = 3; i + 1 < argc; i += 2) {
-        if (!strcmp(argv[i], "--shot"))
-            sShots = argv[i + 1];
-        else if (!strcmp(argv[i], "--out"))
-            sOut = argv[i + 1];
-        else if (!(f = fopen(argv[i + 1], "r")))
-            return perror(argv[i + 1]), 1;
-        else if (!strcmp(argv[i], "--inputs")) {
-            while (fgets(buf, sizeof buf, f) && sNIn < MAX_LINES) {
-                u16 keys = 0;
-                if (buf[0] == '#' || sscanf(buf, "%u %63s", &sInFrame[sNIn], k) != 2)
-                    continue;
-                for (c = k; *c; c++)
-                    keys |= *c == 'A' ? 1 : *c == 'B' ? 2 : *c == 's' ? 4 : *c == 'S' ? 8 : *c == 'r' ? 16 :
-                            *c == 'l' ? 32 : *c == 'U' ? 64 : *c == 'D' ? 128 : *c == 'R' ? 256 : *c == 'L' ? 512 : 0;
-                sInKeys[sNIn++] = keys;
-            }
-            fclose(f);
-        } else {
+        const char *o = argv[i], *v = argv[i + 1];
+        if (!strcmp(o, "--shot"))
+            sShots = v;
+        else if (!strcmp(o, "--out"))
+            sOut = v;
+        else if (!strcmp(o, "--players"))
+            sPlayers = atoi(v) > 1 ? 2 : 1;
+        else if (!strcmp(o, "--inputs"))
+            read_inputs(&sGba[0], v), read_inputs(&sGba[1], v);
+        else if (!strcmp(o, "--inputs1"))
+            read_inputs(&sGba[1], v);
+        else if (!strcmp(o, "--lag") && (f = fopen(v, "r"))) {
             while (sNLag < MAX_LINES && fscanf(f, "%u %u", &sLagFrame[sNLag], &sLagCount[sNLag]) == 2)
                 sNLag++;
             fclose(f);
-        }
+        } else
+            return fprintf(stderr, "bad option %s %s\n", o, v), 2;
     }
-    memset(eeprom, 0xFF, sizeof eeprom);
     set_handlers();
-    IO16(0x130) = 0x3FF;
-    GBAVideoSoftwareRendererCreate(&sRenderer);
-    sRenderer.outputBuffer = sPixels;
-    sRenderer.outputBufferStride = 256;
-    sRenderer.d.palette = (uint16_t *)pal;
-    sRenderer.d.vram = (uint16_t *)vram;
-    sRenderer.d.oam = (union GBAOAM *)oam;
-    sRenderer.d.cache = NULL;
-    sRenderer.d.init(&sRenderer.d);
+    for (p = 0; p < sPlayers; p++) {
+        G = &sGba[p];
+        memset(eeprom, 0xFF, sizeof eeprom);
+        IO16(0x130) = 0x3FF;
+        GBAVideoSoftwareRendererCreate(&G->renderer);
+        G->renderer.outputBuffer = G->pixels;
+        G->renderer.outputBufferStride = 256;
+        G->renderer.d.palette = (uint16_t *)pal;
+#pragma push_macro("vram")  // the renderer's own members of these names
+#pragma push_macro("oam")
+#undef vram
+#undef oam
+        G->renderer.d.vram = (uint16_t *)G->vram;
+        G->renderer.d.oam = (union GBAOAM *)G->oam;
+#pragma pop_macro("vram")
+#pragma pop_macro("oam")
+        G->renderer.d.cache = NULL;
+        G->renderer.d.init(&G->renderer.d);
+        G->cpu.r[13] = 0x03007F00;  // crt0's user stack
+        getcontext(&G->ctx);
+        G->ctx.uc_stack.ss_size = 8 << 20;
+        G->ctx.uc_stack.ss_sp = malloc(G->ctx.uc_stack.ss_size);
+        G->ctx.uc_link = 0;
+        makecontext(&G->ctx, game, 0);
+    }
     sStart = now();
-    gCpu.r[13] = 0x03007F00;  // crt0's user stack
-    for (;;)  // AgbMain returns to switch games, as src/ps2/main.c
-        call(0x0800B085, 0, 0);
+    run();
+    return 0;
 }

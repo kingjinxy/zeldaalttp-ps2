@@ -28230,3 +28230,59 @@ It boots and runs without errors. Now I'm comparing its frames with mGBA's.
 
 - tool `PushNotification`: 
 
+## Claude
+
+**The translated game boots and runs on the PC as a 64-bit program.** All five frames I compared with mGBA match pixel for pixel: the logos, title, name entry, file select and game select. It's committed as `98a4f74`.
+
+- **What it took:** a small host standing in for the GBA hardware (BIOS calls, memory copies, saves, screen interrupts and the four routines the game runs from RAM). It draws with the same mGBA renderer the PS2 port includes. There's no sound yet.
+- **Fix needed:** only one. The game waited forever until the host reported the save chip as ready.
+- **Speed:** 0.15 ms per frame on this PC, nearly all of it drawing. That's **menus only**, so it says little about gameplay, and nothing yet about the Switch's much slower processor.
+
+**I haven't reached gameplay.** Four Swords needs a second linked player, which this host doesn't have. My longer input script goes into A Link to the Past instead, which waits for the screen in a way neither this host nor the PS2 port supports.
+
+**Next step:** run two copies of the game linked together, as the PS2 port does, and replay your two-player session into a stage. That would be the first real test of gameplay and speed, and the session recording gives frames to compare with mGBA. After that comes translating your modified code, with the shared world and 8 players, and then devkitPro.
+
+Should I go ahead with the two-player link?
+
+## User
+
+Yes
+
+- tool `Bash`: Read the PS2 multi-instance loop and recordings
+
+- tool `Bash`: Find how two-player runs were driven before
+
+- tool `Bash`: Add two linked players to the boot host
+
+- tool `Bash`: Build and run two linked players
+
+- tool `Bash`: Fix the build and run two players
+
+## Claude
+
+It runs 3,900 linked frames without errors. Now the comparison with mGBA for both players' screens:
+
+- tool `Bash`: Compare both players' frames with mGBA
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/link/compare.png
+
+- tool `Bash`: Run into a stage with the session inputs and compare
+
+- tool `Bash`: Compare the stage frames with mGBA
+
+- tool `Bash`: Compare all seven frames for both players
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/stage/compare.png
+
+- tool `Bash`: Run the whole recorded session and compare
+
+## Claude
+
+The whole session runs: **40,000 frames with two linked players**, matching mGBA at 12 of the 14 checkpoints, with 16 and 30 pixels differing at the last. I'll write it up and commit.
+
+- tool `Bash`: Document the two-player result and commit
+
+- tool `PushNotification`: 
+
+- tool `SendUserFile`: 
+
