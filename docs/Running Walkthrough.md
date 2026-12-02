@@ -1871,3 +1871,24 @@ last screen (about 2.4 M, small change). (2) Cut the per-tile cost (about 200 cy
 row; maybe half of 8.2 M). (3) Build each room layer's tile packets once per frame in room coordinates and send them for
 every screen with only GS XYOFFSET and the scissor changed (about 7 M saved; the visible-tile ranges and the blending,
 window and room-check paths in `gsrender.c` need care). (4) the game's own 3.3 M per frame: not looked at.
+
+## Step 75: cheaper uploads and background tiles, 15 to 30 fps (2026-12-02)
+
+Step 74's options 1 and 2, in `src/ps2/gsrender.c`.
+
+**Upload:** a copy of what the GS holds (96 KB) is kept; each row of 32 tiles (1 KB) is compared with VRAM and only changed
+rows are converted and sent, as runs. Finer than skipping the whole upload, so one animated tile doesn't cost 96 KB.
+
+**Backgrounds:** `draw_bg` writes its own packet: x positions per column, y per row, TEX0 per palette, UVs as additions,
+room pointers per row, one GIF tag, the packet pointer in a local. `tex_rect` is now the sprites' only.
+
+**Check:** a temporary build ran the old and new loops on every call and compared the packets: 230,000 calls up to and in
+the stage, none differed (a first 300 s run ended before the stage because the check slows the game; 520 s reaches it).
+Screenshot bursts of old and new in the stage show the same pictures; single screenshots had seemed to differ in the
+portals, which animate through four frames. The pink shapes where two Links stand show in the old build too.
+
+**Result (PCSX2, 8-player stage, per frame):** rendering 11.7 M to 5.55 M EE cycles (upload 2.44 M to 1.51 M, backgrounds
+8.2 M to 2.9 M), game 3.3 M: steady 30 fps (was 15). Not yet run on the console.
+
+**Left:** most of the 1.48 M upload figure is the comparison itself (192 KB read per screen, 8 screens); option 3 (shared
+room draw lists) and the game's 3.3 M. 60 fps needs the whole frame under 4.9 M.

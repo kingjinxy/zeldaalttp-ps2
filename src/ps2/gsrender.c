@@ -39,7 +39,7 @@ static int sKx, sKy;  // the scale in 1/256ths (1x: 256, 2x: 512, 16:9: 192)
 
 // ---- packets ---------------------------------------------------------------------------------------------------------
 
-#define UPLOAD_QW (6144 + 32 * 10 + 16)
+#define UPLOAD_QW (6144 + 48 * 7 + 32 * 10 + 16)  // at most 48 separate runs of tile rows
 static u64 sUpload[UPLOAD_QW * 2] __attribute__((aligned(64)));  // tiles and CLUTs, with their GIF tags
 #define DRAW_QW 28000
 static u64 sDraw[DRAW_QW * 2] __attribute__((aligned(64)));
@@ -146,31 +146,60 @@ static void put_clut(u64 **p, u32 addr, const u16 *pal)
     *p += 8;
 }
 
-static u8 sBlank[3072];  // tiles of colour 0 only, from this frame's upload
+static u8 sBlank[3072];  // tiles of colour 0 only, as last uploaded
+
+// Tiles go up a row of 32 (1 KB, texture rows 8k .. 8k + 7) at a time, and only the rows that differ from what the GS
+// already holds (sShadow): between screens of one shared world, and between frames, few do.
+static u32 sShadow[3072 * 8];
+static int sShadowValid;
+
+static int row_changed(int k)
+{
+    const u32 *a = (const u32 *)VRAM + k * 256, *b = sShadow + k * 256;
+    u32 i;
+    if (!sShadowValid)
+        return 1;
+    for (i = 0; i < 256; i += 8)
+        if ((a[i] ^ b[i]) | (a[i + 1] ^ b[i + 1]) | (a[i + 2] ^ b[i + 2]) | (a[i + 3] ^ b[i + 3]) |
+            (a[i + 4] ^ b[i + 4]) | (a[i + 5] ^ b[i + 5]) | (a[i + 6] ^ b[i + 6]) | (a[i + 7] ^ b[i + 7]))
+            return 1;
+    return 0;
+}
 
 static void upload(void)
 {
     u64 *p = sUpload;
-    u32 *d, t, r;
+    u32 t, r;
     const u32 *src = (const u32 *)VRAM;
-    *p++ = GIF_TAG(4, 0, 0, 0, GSKIT_GIF_FLG_PACKED, 1);
-    *p++ = GIF_AD;
-    *p++ = GS_SETREG_BITBLTBUF(0, 0, 0, sTexAddr / 256, 4, GS_PSM_T4), *p++ = GS_BITBLTBUF;
-    *p++ = GS_SETREG_TRXPOS(0, 0, 0, 0, 0), *p++ = GS_TRXPOS;
-    *p++ = GS_SETREG_TRXREG(256, 768), *p++ = GS_TRXREG;
-    *p++ = 0, *p++ = GS_TRXDIR;
-    *p++ = GIF_TAG(6144, 0, 0, 0, GSKIT_GIF_FLG_IMAGE, 0);
-    *p++ = 0;
-    d = (u32 *)p;
-    // tile t (32 bytes, 8 rows of 4) to (t % 32 * 8, t / 32 * 8): a texture row is 128 bytes (32 words)
+    int k, first, end;
     u32 t0 = pcount();
-    for (t = 0; t < 3072; t++) {
-        u32 *o = d + (t / 32) * 256 + t % 32, any = 0;
-        for (r = 0; r < 8; r++)
-            any |= o[r * 32] = src[t * 8 + r];
-        sBlank[t] = !any;  // all colour 0: nothing to draw
+    for (first = 0; first < 96; first = end + 1) {
+        for (; first < 96 && !row_changed(first); first++)
+            ;
+        for (end = first; end < 96 && row_changed(end); end++)
+            ;
+        if (first == end)
+            break;
+        *p++ = GIF_TAG(4, 0, 0, 0, GSKIT_GIF_FLG_PACKED, 1);
+        *p++ = GIF_AD;
+        *p++ = GS_SETREG_BITBLTBUF(0, 0, 0, sTexAddr / 256, 4, GS_PSM_T4), *p++ = GS_BITBLTBUF;
+        *p++ = GS_SETREG_TRXPOS(0, 0, 0, first * 8, 0), *p++ = GS_TRXPOS;
+        *p++ = GS_SETREG_TRXREG(256, (end - first) * 8), *p++ = GS_TRXREG;
+        *p++ = 0, *p++ = GS_TRXDIR;
+        *p++ = GIF_TAG((end - first) * 64, 0, 0, 0, GSKIT_GIF_FLG_IMAGE, 0);
+        *p++ = 0;
+        // tile t (32 bytes, 8 rows of 4) to (t % 32 * 8, t / 32 * 8): a texture row is 128 bytes (32 words)
+        for (k = first; k < end; k++, p += 128) {
+            u32 *d = (u32 *)p;
+            for (t = k * 32; t < (u32)(k + 1) * 32; t++) {
+                u32 *o = d + t % 32, any = 0;
+                for (r = 0; r < 8; r++)
+                    any |= o[r * 32] = sShadow[t * 8 + r] = src[t * 8 + r];
+                sBlank[t] = !any;  // all colour 0: nothing to draw
+            }
+        }
     }
-    p += 6144 * 2;
+    sShadowValid = 1;
     for (t = 0; t < 32; t++)
         put_clut(&p, sClutAddr + t * 256, PAL + t * 16);
     *p++ = GIF_TAG(1, 1, 0, 0, GSKIT_GIF_FLG_PACKED, 1);
@@ -369,31 +398,72 @@ static void room_check(void)
     }
 }
 
+// The wide view is thousands of tiles a screen, so this loop writes its packet itself (as tex_rect does for sprites):
+// positions per column and row, TEX0 per palette, UVs as additions, one tag and the packet pointer in locals. The tile
+// range already is the tiles crossing the band.
 static void draw_bg(int b)
 {
     u16 cnt = IO16(0x08 + 2 * b), hofs = IO16(0x10 + 4 * b) & 0x1FF, vofs = IO16(0x12 + 4 * b) & 0x1FF;
-    u32 cbase = ((cnt >> 2) & 3) * 512, sbb = (cnt >> 8) & 0x1F, size = cnt >> 14;
-    int wide = size & 1, tall = size >> 1, tx, ty;
+    u32 cbase = ((cnt >> 2) & 3) * 512, sbb = (cnt >> 8) & 0x1F, size = cnt >> 14, room = sRoomLayer[b];
+    int wide = size & 1, tall = size >> 1, tx, ty, i;
     // the screen tiles crossing the band being drawn (the GBA screen: 0-30 x 0-20)
     int tx0 = (sBand[0] + (hofs & 7)) >> 3, tx1 = (sBand[1] + (hofs & 7) + 7) >> 3;
     int ty0 = (sBand[2] + (vofs & 7)) >> 3, ty1 = (sBand[3] + (vofs & 7) + 7) >> 3;
-    for (ty = ty0; ty < ty1; ty++)
+    u32 colx[130];  // the XYZ2 x of each column edge
+    u64 pal[16], *tag, *p;
+    if (tx1 - tx0 > 129)
+        tx1 = tx0 + 129;
+    for (i = 0; i <= tx1 - tx0; i++)
+        colx[i] = (u32)xyz(((tx0 + i) * 8 - (hofs & 7)) << 4, 0) & 0xFFFF;
+    for (i = 0; i < 16; i++)
+        pal[i] = tex0(0, i, 0);
+    close_list();
+    tag = sP, p = sP + 2;
+    for (ty = ty0; ty < ty1; ty++) {
+        int y = ty * 8 - (vofs & 7), my = ((vofs >> 3) + ty) & (tall ? 63 : 31), ry = (sRoomY >> 3) + ty;
+        u32 y0 = (u32)xyz(0, y << 4) & 0xFFFF0000u, y1 = (u32)xyz(0, (y + 8) << 4) & 0xFFFF0000u;
+        const u16 *map = (const u16 *)(VRAM + sbb * 0x800 + (my >> 5) * (wide ? 2 : 1) * 0x800 + (my & 31) * 64);
+        const u16 *metas = (const u16 *)(room + 4) + (ry >> 1) * 64;
+        const u16 *entries = (const u16 *)(room + 0x7004) + (ry & 1) * 2;
+        if (room && (u32)ry >= 128)  // outside the room: the backdrop
+            continue;
+        if (p + (tx1 - tx0) * 6 > sDraw + (DRAW_QW - 64) * 2) {
+            sDropped += tx1 - tx0;
+            continue;
+        }
         for (tx = tx0; tx < tx1; tx++) {
-            int mx = ((hofs >> 3) + tx) & (wide ? 63 : 31), my = ((vofs >> 3) + ty) & (tall ? 63 : 31);
-            u32 blk = (mx >> 5) + (my >> 5) * (wide ? 2 : 1);
-            int re = sRoomLayer[b] ? room_entry(sRoomLayer[b], (sRoomX >> 3) + tx, (sRoomY >> 3) + ty) : 0;
-            u16 e = sRoomLayer[b] ? (u16)re : *(const u16 *)(VRAM + sbb * 0x800 + blk * 0x800 + ((my & 31) * 32 + (mx & 31)) * 2);
-            if (re < 0)  // outside the room: the backdrop
-                continue;
-            u32 t = cbase + (e & 0x3FF);
-            int x = tx * 8 - (hofs & 7), y = ty * 8 - (vofs & 7), u = (t % 32) * 8, v = (t / 32) * 8;
-            int pal = e >> 12;
+            u32 e, t, uv, x0, x1, uv0, uv1;
+            if (room) {
+                int rx = (sRoomX >> 3) + tx;
+                if ((u32)rx >= 128)
+                    continue;
+                e = entries[metas[rx >> 1] * 4 + (rx & 1)];
+            } else {
+                int mx = ((hofs >> 3) + tx) & (wide ? 63 : 31);
+                e = map[(mx >> 5) * 0x400 + (mx & 31)];
+            }
+            t = cbase + (e & 0x3FF);
             if (t >= 2048 || sBlank[t])  // past BG VRAM: nothing on the GBA in mode 0
                 continue;
-            tex_rect(tex0(0, pal, 0), x, y, x + 8, y + 8, (e & 0x400) ? u + 8 : u,
-                     (e & 0x800) ? v + 8 : v, (e & 0x400) ? u : u + 8, (e & 0x800) ? v : v + 8);
+            uv = (t % 32) * 128 | (t / 32) * 128 << 16;  // GS_SETREG_UV of the tile's corner
+            x0 = colx[tx - tx0], x1 = colx[tx - tx0 + 1];
+            // flipped: as tex_rect, the start 1/16 texel inside
+            uv0 = uv + ((e & 0x400) ? 127 : 0) + ((e & 0x800) ? 127u << 16 : 0);
+            uv1 = uv + ((e & 0x400) ? 0 : 128) + ((e & 0x800) ? 0 : 128u << 16);
+            p[0] = pal[e >> 12];
+            p[1] = uv0;
+            p[2] = x0 | y0;
+            p[3] = uv1;
+            p[4] = x1 | y1;
+            p[5] = 0;
+            p += 6;
         }
-    close_list();
+    }
+    if (p == tag + 2)
+        return;
+    tag[0] = GIF_TAG((p - tag - 2) / 6, 0, 0, 0, GSKIT_GIF_FLG_REGLIST, 6);
+    tag[1] = GS_TEX0_1 | (u64)GS_UV << 4 | (u64)GS_XYZ2 << 8 | (u64)GS_UV << 12 | (u64)GS_XYZ2 << 16 | 0xFull << 20;
+    sP = p;
 }
 
 static const u8 sObjSize[3][4][2] = {

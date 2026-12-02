@@ -27003,3 +27003,762 @@ The game is running and hasn't crashed yet. I'm in an 8-player game, and it is v
 
 - tool `Bash`: cd ~/ps2serve && grep -E "cost:|CRASH" ps2.log | tail -4 | cut -c1-220; tail -n 2 ps2.log | cut -c1-160
 
+- tool `Bash`: cat >> "docs/Running Walkthrough.md" <<'E'  ## Step 73: first run on the console, over the network (2026-11-30)  The USB-stick ELF gave a black screen, then (HW
+
+- tool `Bash`: git add -A && git commit -qm "Docs: step 73, first console run over the network; conversation archive  Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+## Claude
+
+That's the milestone. All 8 Links now run in one stage on the real console at 720p, and nothing has crashed yet. It took three fixes, each found from one crash line in the network log:
+- **kseg0 addresses:** the per-player memory copies used the kernel-only 0x80000000 window.
+- **Odd BIOS copy address:** the BIOS copy routine was given an odd address.
+- **Misplaced bitfields:** 33 full-width bitfields were misplaced.
+
+The bitfield fix also corrected a wrong store in the old build, so it wasn't only a console-only fault. I wrote this up as Step 73 of the walkthrough and committed it as `b0e2b1e`. The conversation archive is updated with no lines removed.
+
+**The lag:** the log's cost lines don't point at the EE, which spends about 1.1 M cycles per frame on rendering out of 4.9 M. The first suspects are:
+- **Debug readbacks:** the debug frame dumps (`host:/frame_p0_*_gs.ppm`) and the GS memory checks still run on the console, and each one blocks the frame while its file open fails.
+- **GS fill rate:** the GS may be the limit, from 8 layers at 720p.
+
+I'd start with the debug readbacks, because they're cheap to turn off.
+
+Do you want me to disable them for hardware builds and look at frame time next? Or would you rather test with two controllers first, to check that Links 1 and 2 respond? I haven't started either.
+
+## User
+
+I can confirm that Links 1 and 2 respond correctly. Let's turn off the debug readbacks and test on hardware
+
+- tool `Bash`: grep -n "_gs.ppm\|readback\|ps2_gsr_read\|1300\|2800" src/ps2/*.c | grep -v "^src/ps2/mgba" | head -30
+
+- tool `Bash`: sed -n 250,330p src/ps2/video.c; grep -n "HBlank\|hblank\|wipe" src/ps2/video.c | head
+
+- tool `Bash`: python3 - <<'E' p='src/ps2/video.c' s=open(p).read() s=s.replace('''        sFrameRender += count() - t0;         for (y = 0; y < 4; y++)  // frames with''','''
+
+- tool `Bash`: timeout 100 python3 tools/ps2/pcsx2_run.py --seconds 30 build/ps2/zeldaalttp.elf 2>&1 | grep -E "^\[ *[0-9.]+\] frame [0-9]+$" | tail -2; git commit -qam "PS2: 
+
+## Claude
+
+The GS readback checks are now off in console builds (`NET_LOG`). I committed it as `02e2bdd`. `make compare` is OK, and PCSX2 ran to frame 3600 without a crash. The new image is already being served, and I built it without `--diag`, so the start-up colour stages are gone.
+
+Please power-cycle the console and start `neutrino_zelda` again. Tell me if the lag looks better. I'll then read the log's cost lines to see where the frame time goes.
+
+## User
+
+Did PCSX2 lag too?
+
+- tool `Bash`: timeout 100 python3 tools/ps2/pcsx2_run.py --seconds 20 build/ps2/zeldaalttp.elf 2>&1 | grep -iE "fps|VPS|speed|cost:" | tail -3 | cut -c1-200; grep -n "realtim
+
+- tool `Bash`: cd ~/ps2serve && grep -nE "cost:|\] frame [0-9]+$" ps2.log | tail -400 | grep -B1 -A1 "cost:" | tail -6 | cut -c1-90; grep -n "cost:" /home/alex/Documents/zelda
+
+- tool `Bash`: sed -n 388,405p src/ps2/video.c
+
+- tool `Bash`: python3 - <<'E' p='src/ps2/video.c' s=open(p).read() s=s.replace('''    if (n % 600 == 0)  // every 10 s''','''    if (n % 600 == 0) {  // the real frame rate o
+
+- tool `Bash`: sed -i 's|rate: %u frames per 1000 s (60000 = 60 fps)|rate: %u milli-fps (60000 = 60 fps)|' src/ps2/video.c && ./build-and-deploy 2>&1 | tail -1; make compare |
+
+## Claude
+
+PCSX2 doesn't lag. It runs the 8-player game at a steady 60 fps in emulated time, and the EE cost is about 1.2 M of 4.9 M cycles per frame. PCSX2 doesn't model the real GS's fill-rate limits, though, so it wouldn't show lag from drawing 8 layers at 720p. That's my leading suspect for the console, but it's a suspicion, not a measurement.
+
+I couldn't get the console's real frame rate from its log. The log arrives in bursts, so its timestamps mean nothing. The console's cost lines look like they came 1.3 s apart for 600 frames, which can't be right.
+
+I added a measured line instead, committed as `a3afbfd`. Every 600 frames it logs `rate: N milli-fps` from the EE's own cycle counter, where 60000 means 60 fps. `make compare` is OK, and the new image is already being served.
+
+Please power-cycle the console and start `neutrino_zelda` again. Play for about 30 s in the 8-player stage. I'll then read the rate lines. They'll tell us the actual frame rate, and whether the lag is the readbacks (now off) or the GS drawing.
+
+## User
+
+It does run better in the menus, but it still lags quite a bit in the 8 player mode
+
+- tool `Bash`: cd ~/ps2serve && grep -E "rate:|cost:" ps2.log | tail -12 | cut -c1-200
+
+- tool `Bash`: cd ~/ps2serve && ls -l --time-style=full-iso ps2.log; date; tail -n 5 ps2.log | cut -c1-160; pgrep -af "ps2_log.py|udpfs_serve" | cut -c1-100; grep -c "rate:" p
+
+- tool `Bash`: cd ~/ps2serve && grep -nE "start, 8 instances|loadelf|\] frame [0-9]+$|rate:|CRASH" ps2.log | tail -8 | cut -c1-120; grep -n "Loading udpfs" ps2.log | tail -2; 
+
+- tool `Bash`: grep -n "priority" src/ps2/main.c | head; sed -i 's|t.initial_priority = 120;  // behind the game|t.initial_priority = 8;  // ahead of the game (its threads nev
+
+## Claude
+
+The 8-player stage is probably CPU-bound on the real EE, but the log couldn't confirm it. I have no numbers yet. The log thread sat behind the game threads, so it never got to send anything once the 8-player stage started.
+
+I moved it ahead of the game and committed it as `fe48270`. `make compare` is OK. PCSX2 still runs at 60 fps with `rate:` lines in the log, and the new image is already being served.
+
+Please power-cycle the console and start `neutrino_zelda` again. Get into the 8-player stage and play for about 30 s. The log should then show the real frame rate and the EE cost per frame, so we can tell whether the EE is the limit and where its time goes.
+
+## User
+
+Ok, check the log
+
+- tool `Bash`: cd ~/ps2serve && L=$(grep -n "start, 8 instances" ps2.log | tail -1 | cut -d: -f1); tail -n +$L ps2.log | grep -E "rate:|cost:|CRASH|fatal" | cut -c1-200 | tail
+
+- tool `Bash`: cd ~/ps2serve && L=$(grep -n "start, 8 instances" ps2.log | tail -1 | cut -d: -f1); tail -n +$L ps2.log | tail -n 40 | cut -c1-200
+
+- tool `Bash`: python3 - <<'E' p='src/ps2/video.c' s=open(p).read() s=s.replace('''        static u32 sT600;         u32 t = count();         if (sT600)             ps2_log("r
+
+## Claude
+
+The log works now, and the lag is the EE running out of time. In the 8-player stage a frame costs about 16.6 M EE cycles. A 60 Hz frame has 4.9 M, so the game runs at roughly 18 fps.
+
+| Where | Rendering (cycles/frame) | Game logic (cycles/frame) | Frame rate |
+|---|---|---|---|
+| Menus | about 1.1 M | about 0.1–0.16 M | steady 59–60 fps |
+| 8-player shared world | **11.2 M** | **5.4 M** | about 18 fps |
+
+- **Frame rate:** the logged `rate` line (236 fps) was wrong because the 32-bit cycle counter wraps every 14.5 s. I fixed that and committed it as `743887d`. The 18 fps comes from the cost lines.
+- **Rendering:** drawing the 8 screens is the biggest cost. That's about 1.4 M cycles per screen, so most of the frame is spent preparing each screen's picture.
+- **Game logic:** the game itself takes 5.4 M even though the world runs only once (shared world). That alone is more than a frame.
+- **Not the cause:** debug readbacks (off now), the log, and save attempts (about 2 per run).
+
+**Options, each needing a profile first:**
+1. **Profile the render path.** Find which part of the 1.4 M per screen is the time: sprites, backgrounds, effects, or building the GS packets.
+2. **Profile the game logic.** Find why 5.4 M is spent per frame in the shared world, when 8 menu instances take 0.15 M.
+3. **Accept a lower frame rate for now.** Reduce what the 8 screens draw until the profile says what's worth optimising.
+
+I'd do 1 and 2 together, with a sampling profile in the log. Shall I start?
+
+## User
+
+take the 240x160 frame from one of the screenshots and scale it up to fill the ~420x240 frames we've created for the 3x3 grid. What does it look like if you scale using nearest nearest neighbor and then apply bilinear filtering?
+
+- tool `Bash`: ls ~/.config/PCSX2/snaps 2>/dev/null | tail -3; find . /tmp/claude-1000 -maxdepth 3 \( -name "*.ppm" -o -name "*.png" \) -not -path "./reference/*" -not -path "
+
+- tool `Bash`: python3 -c " from PIL import Image for f in ['recordings/start_linked/p0_f01600.png','build/ps2/frame_p0_02000.ppm']:     print(f, Image.open(f).size)"
+
+- tool `Bash`: D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; mkdir -p $D && python3 - <<E from PIL import Image D="$D
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/scale_compare.png
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/scale_zoom.png
+
+## Claude
+
+I took the 240×160 frame `recordings/start_linked/p0_f01600.png`, which is the "Choose a stage" screen from mGBA. I scaled it to 426×240 three ways, plus a bicubic version for reference. The overview sheet is at `/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/scale_compare.png`, and a 4× zoom of one region is at `.../scale_zoom.png` in the same folder.
+
+- **Nearest only (top left):** the pixels stay crisp, but 426/240 is a fractional scale (1.775 horizontally, 1.5 vertically). Some source pixels end up 1 px wide and others 2 px wide, so edges and the text look slightly uneven.
+- **Bilinear only (top right):** it looks smooth, but soft and blurry. The small text and sprite outlines lose their definition.
+- **Nearest 4× up, then bilinear down to 426×240 (bottom left):** this is the best of the three. Pixel edges stay sharp and the uneven widths are smoothed, so the text and the map read cleanly.
+- **Bicubic (bottom right):** very close to the bilinear-only result.
+
+The cell is also 16:9 and the GBA frame is 3:2, so everything is stretched about 18% wider. If we want the original proportions, a 360×240 picture inside each 426×240 cell would work, with a black bar on each side.
+
+On the PS2, the 4× nearest step wouldn't cost extra. The GS can do it by sampling the texture with bilinear filtering and a slight sharpening of the sample positions. That means the third version costs about the same as plain bilinear.
+
+Which would you like in the game? Do you want to keep the stretched 426×240 or use the 3:2 picture?
+
+## User
+
+Compare the 3x3 grid as it as now against the latter two options
+
+- tool `Bash`: grep -n "screen_rect" -A22 src/ps2/video.c | head -50; grep -n "LINEAR\|NEAREST\|MMAG\|MIN\|filter" src/ps2/gsrender.c src/ps2/video.c | head
+
+- tool `Bash`: cat ~/.claude/projects/-home-alex-Documents-zeldaalttp-ps2/memory/pcsx2-f8-screenshot.md; cd /home/alex/Documents/zeldaalttp-ps2; grep -n "static void screen_re
+
+- tool `Bash`: grep -n "snaps\|xdotool\|F8\|--gameplay\|replay" "docs/Running Walkthrough.md" | tail -15 | cut -c1-220; ls recordings recordings/* | head -20
+
+- tool `Bash`: python3 - <<'E' import glob,os from PIL import Image fs=[f for f in glob.glob('/home/alex/**/*.png',recursive=True)+glob.glob('/tmp/**/*.png',recursive=True) if
+
+- tool `TaskStop`: 
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2/build/ps2 && ls frame_p0_* | head -30; D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1
+
+- tool `Bash`: ls frame_p0_0[12]*.ppm | sed -n '1,200p' | tr '\n' ' ' | cut -c1-900; D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/pair.png
+
+- tool `Bash`: ls frame_p0_*[0-9].ppm | tail -4; D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; python3 -c " from PIL 
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/frames.png
+
+- tool `Bash`: D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; python3 - <<E from PIL import Image, ImageDraw D="$D" sr
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/cells.png
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/grid_now.png
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/grid_stretch.png
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/grid_ratio.png
+
+## Claude
+
+I made the three grids from the same "Choose a stage" frame, using the game's own 240×160 dump and its 426×240 wide-view dump from PCSX2. They have the same 4 px black borders and black centre cell. The "now" grid is the game's own wide-view dump, not a new screenshot, and the other two are mocked up from the 240×160 frame. The files are in `/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/`:
+- **Now:** `grid_now.png`
+- **Stretched:** `grid_stretch.png`
+- **3:2:** `grid_ratio.png`
+- **One cell of each, side by side:** `cells.png`
+
+- **Now (wide view, 1:1):** the real 240×160 picture is drawn at its native size in the middle of each cell. The sides are filled with extra background the game happens to have there, and the top and bottom show flat grey, which is outside the map. It's pixel-exact, but the actual game picture is small, only 240 of the 426 pixels across (56%) and 160 of the 240 pixels down (67%). Each player's view is surrounded by filler, and the cell edges look unfinished.
+- **Stretched to 426×240 (nearest 4× then bilinear):** the picture fills the whole cell and text and sprite edges stay sharp. It looks like a normal game screen. The cost is a 1.78× horizontal and 1.5× vertical stretch, so everything is about 18% wider than on a GBA. Circles and character sprites look a little squat and wide.
+- **3:2 at 360×240, centred with black bars:** the proportions are correct, and it's the same sharpness as the stretched version. The bars are 33 px at each side of each cell, so the grid reads as nine small black-edged screens with gaps, and the picture is 16% narrower than the stretched one.
+
+The stretched version looks best at this size to my eye, and it fits the grid well. Only a close look at faces and round shapes shows the stretch. The 3:2 version is the faithful one if the proportions matter to you.
+
+The wide view does have one real benefit: it shows more of the world around a Link in gameplay, which none of the scaled versions can. In a stage that's more area visible, not just filler. This test frame is a menu, so it doesn't show that.
+
+Which do you want? I haven't changed any code.
+
+## User
+
+Create another version of the 3:2 filtered grid, but scale up to 1920x1080. Describe the scaling factors for 720p and 1080p
+
+- tool `Bash`: D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; python3 - <<E from PIL import Image, ImageDraw D="$D" sr
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/grid_ratio_1080.png
+
+## Claude
+
+The 1080p version of the 3:2 grid is saved as `/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/grid_ratio_1080.png`, at 1920×1080. It uses the same frame and the same filter as the 720p one, which is `grid_ratio.png` in the same folder. The cells are 640×360, the pictures are 540×360, and the borders are 6 px.
+
+| | 720p (1280×720) | 1080p (1920×1080) |
+|---|---|---|
+| Cell | 426×240 (the 2 spare columns are split between the left and right edges) | 640×360, exact |
+| 3:2 picture in the cell | 360×240 | 540×360 |
+| Black bar each side of the picture | 33 px | 50 px |
+| Scale from the GBA's 240×160 | **1.5×**, the same on both axes | **2.25×**, the same on both axes |
+| Border | 4 px | 6 px (scaled to match, 4 × 1.5) |
+
+- **Why the factors are the same on both axes:** a 3:2 picture is exactly what a cell's height gives, so there's no stretch. The cell's height is the limit in both modes, and the width follows from that.
+- **720p, 1.5×:** each GBA pixel becomes 1.5 screen pixels, alternating 1 and 2 wide. Plain nearest sampling makes uneven pixel widths. The sharp filter (nearest 4× up, then bilinear down) smooths that with one soft pixel at each boundary.
+- **1080p, 2.25×:** it's 9/4, so each GBA pixel is 2 or 3 screen pixels wide in a 2-2-3-2 pattern. The unevenness is smaller than at 1.5× because the pixels are larger, so it looks cleaner at the same filter. It's still not an integer scale.
+- **Integer fits:** at 1080p an integer 2× picture would be 480×320 in a 640×360 cell. That leaves 80 px of unused width and 40 px of unused height in every cell, so it fills only 67% of the cell's area against 90% at 2.25×. The same comparison at 720p gives 1× (240×160), which is the "now" case but with a smaller picture. Non-integer is the only way to fill the cells.
+
+In this view the 1080p grid looks noticeably cleaner than 720p, with sharper text and fewer soft pixels. The cost is that the GS would have to draw to a 1920×1080 buffer, which GSM and OPL do with the display modes. I found earlier that 1080i is interlaced, though, and a 1920×1080 frame buffer wouldn't fit in the GS's 4 MB of memory at 32 bits per pixel. So it would need a 16-bit buffer or a horizontal-band approach. I haven't started either.
+
+## User
+
+Does the 1080p version also use the nearest neighbor, then bilinear filtering?
+
+## Claude
+
+Yes. Both 3:2 grids use the same filter, and the 1080p one is built like this:
+
+1. Take the 240×160 frame and scale it up 4× with nearest neighbour. Each pixel becomes a 4×4 block, giving 960×640.
+2. Scale that down to 540×360 with bilinear filtering. That's a factor of 0.5625 (9/16). The same 4× step is used at 720p, where the result is 360×240 and the factor is 0.375.
+
+The 4× is a choice I made, not a requirement. I picked it because it's large enough that the bilinear step only blurs the edges between blocks and doesn't smear the pixels themselves. At the 1080p output factor of 2.25×, 3× or 4× would both give a similar result.
+
+My earlier claim that the GS could do this at no extra cost was loose. That claim is about texture sampling with a sharpened filter. It isn't the same as the two-step image resize I used for these mock-ups, which is closer to a sharp-bilinear shader. The GS has no shaders, so it would need either an intermediate 4× texture (large, and a lot of GS memory for 8 screens) or a trick like offsetting the texture coordinates by up to half a pixel at boundaries. The second is cheap, but it only approximates the look and I haven't tested it.
+
+## User
+
+I'm curious, what would we need to do to set up a port for Nintendo Switch homebrew?
+
+## Claude
+
+I'd split it into what carries over and what has to be rewritten. There is one hard problem, which is pointer size. I haven't prototyped any of this, so what follows is from knowing the platform, not testing.
+
+**Toolchain and packaging**
+- You'd use devkitPro's devkitA64 and libnx, and the build produces a `.nro` homebrew file. It runs from the Homebrew Menu on a console with custom firmware, such as Atmosphère.
+- Like the PS2 port, the player supplies their own ROM. It would be read from the SD card instead of being embedded in the ELF.
+- Yuzu-style emulators can run `.nro` files, so most testing could happen on a PC. That would play the role PCSX2 does for the PS2.
+
+**What carries over**
+- The decompiled C and the generated global-state C (`src/auto/*_gstate_*.c`).
+- The vendored mGBA software renderer, which would work as a first renderer.
+- The glue layer that handles the BIOS, I/O registers, saves and the link exchange.
+
+**What has to be rewritten**
+- **Platform layer:** `src/ps2/` has about a dozen files that are PS2-specific, covering video, input, frame pacing, crash handling, TLB mapping, GS rendering and saves. On the Switch, these become libnx calls, plus a GL or deko3d renderer.
+- **Input:** `hid` supports up to 8 controllers, so 8 players on 8 controllers would be a natural fit. That's easier than on the PS2, where it would need multitap work.
+- **Rendering:** the Switch has a real GPU and an A57 CPU far faster than the EE. The 8 screens at 1080p, with the 2.25× filtering we just compared, would be simple compared with the GS memory limits on the PS2. The lag we measured would very likely disappear.
+
+**The hard problem: 32-bit addresses**
+The port relies on the game's structs having 32-bit pointers and on the GBA's address map (0x02000000, 0x03000000 and so on) being real addresses. The PS2 has both. On the PS2 I did it with TLB entries mapping GBA addresses onto RAM.
+- On the Switch, a user program is 64-bit. Pointers inside structs would be 8 bytes, so every struct layout and every ARM-asm offset would break.
+- A user program also can't set TLB entries. Horizon allows some mapping at chosen addresses, but nothing like fixed GBA addresses.
+- The options I can see: (a) rewrite pointers in the game structs as 32-bit GBA addresses, turning each dereference into a base-plus-offset access. That's a large change to the whole decomp. (b) Build and run as 32-bit ARM, which libnx doesn't support. (c) Use an interpreter for the original ARM code, which defeats the purpose of the decomp.
+
+Option (a) is the realistic one. The generated global-state code already goes through `R32(...)`-style macros, so part of it is mechanical, but all the hand-written C is not.
+
+**Rough order of work if we did it**
+1. Prove the base-plus-offset memory model on the PC build.
+2. Write the Switch platform layer with the mGBA renderer.
+3. Add controllers and 8 players.
+4. Replace the renderer with a GPU one.
+
+My honest guess is that the memory model is most of the effort. Would the Switch be a replacement for the PS2 or an addition? That changes whether the memory change should be done once for both ports. I haven't started on any of this.
+
+## User
+
+It would be an addition
+
+## Claude
+
+Then the PS2 port stays as it is, and the Switch port would sit beside it. That settles the design question: the 32-bit memory change must not break the PS2 build.
+
+**How I'd keep the two ports from interfering**
+- The PS2 keeps its TLB mapping, where GBA addresses are real addresses.
+- The decomp's memory accesses go through macros that, on the PS2 (and the GBA build), expand to the plain pointer dereference they are today.
+- The Switch build defines them as base-plus-offset accesses.
+- The 32-bit pointers in structs become a `PLATFORM_*` choice. That includes the PS2, where `make compare` must stay OK and the generated code unchanged, so I'd check it at each step.
+
+**Timing**
+I'd leave this until the PS2 port is through its current phase, with Links 5-8 working properly (sprites, palettes and start tiles), the frame rate fixed and multitap support in. The memory change touches almost every file, so it would make that work harder to test if the two overlapped.
+
+I haven't started any of it. If you like, I can write the Switch port up in `docs/Planning Doc.md` as a planned option, with this reasoning and the order of work, like the refresh-rate option. Shall I?
+
+## User
+
+Yes
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2 && grep -n "^## " "docs/Planning Doc.md" | tail -8
+
+- tool `Bash`: python3 - <<'E' p='docs/Planning Doc.md' s=open(p).read() new='''## Planned, later: a Nintendo Switch homebrew port (user, 2026-12-01)  An addition to the PS2 p
+
+## Claude
+
+I added a section called "Planned, later: a Nintendo Switch homebrew port" to `docs/Planning Doc.md`, before "Open decisions", and committed it as `a043e48`.
+
+It records:
+- **Scope:** the port is an addition, so the PS2 build and `make compare` don't change.
+- **Reuse and rewrite:** what carries over, and what has to be rewritten.
+- **Memory model:** the 32-bit pointer and GBA address problem, with the three options. Option (a) is the realistic one.
+- **Keeping the PS2 port unchanged:** the memory accesses go through macros that expand to today's code on the PS2.
+- **Order of work:** four steps, ending with the grid scaling options we compared.
+- **Timing:** it waits until the PS2 port has finished its current phase.
+
+It's documentation only, so I didn't need `make compare`.
+
+Do you want me to go back to the PS2 frame rate? The next step there would be a sampling profile of the render path and the game logic in the 8-player stage.
+
+## User
+
+Try to figure out via PCSX2 why the game runs so slowly
+
+- tool `Bash`: sed -n 1722,1735p "docs/Running Walkthrough.md"; cat tools/ps2/to_gameframes.py | head -30; ls recordings/session1 | head; ls recordings/session1/frames | head 
+
+- tool `Bash`: ls tools | head -30; ls recordings/session1/replay | head; head -5 recordings/session1/inputs0; wc -l recordings/session1/inputs*; grep -n "gameframes" tools/*.
+
+- tool `Bash`: sed -n 1,60p tools/mgba_run.c | head -70; cat tools/mgba_run.sh | head -20; ls build/ps2/*.inputs build/ps2/*.lag 2>/dev/null | head
+
+- tool `Bash`: sed -n 1630,1660p "docs/Running Walkthrough.md" | cut -c1-230
+
+- tool `Bash`: D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; mkdir -p $D/rp; ls -l tools/mgba_run | head -1; (time ti
+
+- tool `Bash`: D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; mkdir -p $D/sav; mv build/ps2/*.sav $D/sav/ 2>/dev/null;
+
+- tool `Bash`: grep -rn "__cyg_profile_func_enter" -A22 src/ps2/*.c | head -50
+
+- tool `Bash`: sleep 60; cat /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/tasks/b5uomwqya.output | tail -12 | cut -c1-200
+
+- tool `Monitor`: wait for the PCSX2 replay run to finish
+
+- tool `Monitor`: placeholder
+
+## Claude
+
+I'm waiting for the PCSX2 replay run to reach the 8-player stage and print its timing lines.
+
+- tool `ReadNotifications`: 
+
+- tool `Bash`: tail -c 1500 /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/tasks/b5uomwqya.output | cut -c1-200
+
+## Claude
+
+Still running. I'll wait for the monitor.
+
+- tool `ReadNotifications`: 
+
+- tool `Monitor`: wait for the PCSX2 replay run
+
+## Claude
+
+The replay run is still going. I'll continue when the monitor reports.
+
+- tool `Bash`: tail -c 2500 /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/tasks/b5uomwqya.output | cut -c1-220
+
+- tool `Bash`: D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; mv build/ps2/*.sav $D/sav/ 2>/dev/null; nohup python3 to
+
+- tool `Monitor`: watch the replay for the shared-world frame rate
+
+## Claude
+
+The replay is running up to the shared-world stage, and I'm watching its log for the frame rate and any crash.
+
+- tool `Bash`: D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; grep -nE "shared:|CRASH|TLB Miss" $D/run1.log | head -3;
+
+- tool `Bash`: D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; grep -nE "replay|input:|save:" $D/run1.log | head -8 | c
+
+- tool `Bash`: D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; grep -E "\] frame [0-9]+$" $D/run1.log | tail -1; grep -
+
+- tool `Bash`: D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; sed -n '280,2000p' $D/run1.log | grep -vE "frame [0-9]+$
+
+- tool `Bash`: grep -n "the world runs once" -B25 src/ps2/shared.c | grep -vE "^\s*$" | head -60
+
+- tool `Bash`: D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; timeout 300 tools/mgba_run baserom.gba 14000 --players 2
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/rp/mgba_progress.png
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/mgba_progress.png
+
+- tool `Bash`: cd /home/alex/Documents/tp-ps2 2>/dev/null || cd ../tp-ps2; grep -n "DISPLAY\|Xvfb\|xdotool\|--show\|screenshot" tools/ps2/pcsx2_run.py tools/ps2/offscreen | he
+
+- tool `Bash`: D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; mv build/ps2/*.sav $D/sav/ 2>/dev/null; nohup python3 to
+
+## Claude
+
+Status: the replay never reaches the 8-player stage in PCSX2, so I'm taking screenshots of the running game to see where it gets stuck.
+
+- tool `Bash`: ls /tmp/.X11-unix; for n in $(ls /tmp/.X11-unix | sed 's/X//'); do DISPLAY=:$n xdotool search --name "zeldaalttp" 2>/dev/null | head -2 | sed "s/^/:$n /"; done;
+
+- tool `Bash`: for n in 1024 1025; do DISPLAY=:$n xdotool search --name "zelda" 2>&1 | head -2 | sed "s/^/:$n /"; DISPLAY=:$n xdotool search --onlyvisible --class "" 2>&1 | he
+
+- tool `Bash`: P=$(pgrep -f "AppImage -batch" | head -1); tr '\0' '\n' < /proc/$P/environ | grep -E "^DISPLAY"; DSP=$(tr '\0' '\n' < /proc/$P/environ | grep "^DISPLAY=" | cut 
+
+- tool `Bash`: for d in :0 :1 :1024 :1025; do echo "$d: $(env DISPLAY=$d xdotool search --name zelda 2>&1 | head -2 | tr '\n' ' ')"; done
+
+- tool `Bash`: sed -n 265,292p "docs/Planning Doc.md" | cut -c1-230; grep -n "ONE_WORLD" src/ps2/*.c | head -12
+
+- tool `Bash`: D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; grep -nE "save: .*written|\] frame (6000|12000|18000|240
+
+- tool `Bash`: D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; cat > $D/t1.inputs <<'E' 1 - 300 A 310 - 400 A 410 - 500
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/prog.png
+
+- tool `Bash`: D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; python3 - <<E L=["1 -","300 A","310 -","400 A","410 -","
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/prog.png
+
+- tool `Bash`: D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; printf '1300 A\n1306 -\n' >> $D/t1.inputs; rm -f $D/rp/p
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/prog.png
+
+- tool `Bash`: D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; printf '1700 r\n1706 -\n1760 A\n1766 -\n' >> $D/t1.input
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/prog.png
+
+- tool `Bash`: D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; python3 - <<E L=open("$D/t1.inputs").read().split("\n") 
+
+## Claude
+
+Status: I wrote a short input script that gets through the menus. The PS2 build dumps screens every 400 frames, and I'm checking where it ends up.
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2/build/ps2 && D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; pyth
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/prog2.png
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2 && D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; timeout 120 to
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/prog2.png
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2 && D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; python3 - <<E 
+
+- tool `Monitor`: watch for the shared world or a slow frame rate
+
+## Claude
+
+I'm waiting for the replay to reach the stage, or for a slow-frame-rate line.
+
+- tool `Bash`: D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; grep -E "cost:" $D/run3.log | awk 'NR%2==1' | cut -c1-17
+
+- tool `Bash`: git checkout src/ps2/video.c && F="INSTANCES=8 SHARED_WORLD=1 ONE_WORLD=1 SCREENS=8 GS_RENDER=1 WIDE_VIEW=1 NET_LOG=1"; touch src/ps2/video.c; systemd-run --use
+
+- tool `Monitor`: watch the stage's frame rate and cost after the shared world starts
+
+## Claude
+
+The run is at the stage now. I'm watching its frame rate and cost lines.
+
+- tool `ReadNotifications`: 
+
+## Claude
+
+The previous watch has expired and the new one is still running. I'm waiting for its stage lines.
+
+- tool `Bash`: D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; grep -nE "shared:|CRASH|TLB Miss" $D/run4.log | head -3;
+
+## Claude
+
+PCSX2 reproduces the lag: 15 fps in the stage. Rendering costs 11.7 M cycles per frame and the game logic 3.3 M. I'll look at the full trend after the stage starts.
+
+- tool `Bash`: D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; sed -n '510,$p' $D/run4.log | grep -E "rate:|cost:" | aw
+
+- tool `Bash`: grep -n "^void ps2_gsr_draw\|^static.*(\|^void \|^int " src/ps2/gsrender.c | head -60; wc -l src/ps2/gsrender.c
+
+- tool `Bash`: sed -n 40,62p src/ps2/gsrender.c; sed -n 148,180p src/ps2/gsrender.c; sed -n 528,612p src/ps2/gsrender.c
+
+- tool `Bash`: python3 - <<'E' p='src/ps2/gsrender.c' s=open(p).read() s=s.replace('''static void send(u64 *buf, u64 *end) {''','''u32 ps2_gsr_prof[4];  // EE cycles per frame
+
+- tool `Bash`: D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; rm -f build/ps2/*.sav; nohup python3 tools/ps2/pcsx2_run
+
+- tool `Monitor`: wait for the profiling run to end
+
+## Claude
+
+The profiling run takes about five minutes. I'll read the render split when it finishes.
+
+- tool `Bash`: D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; L=$(grep -n "shared:" $D/run5.log | head -1 | cut -d: -f
+
+- tool `Bash`: python3 - <<'E' p='src/ps2/gsrender.c' s=open(p).read() s=s.replace('u32 ps2_gsr_prof[4];','u32 ps2_gsr_prof[6];',1) s=s.replace('static void draw_bg_fn(int b) 
+
+- tool `Monitor`: wait for the second profiling run
+
+## Claude
+
+I'm waiting for the second profiling run, which splits backgrounds from sprites.
+
+- tool `Bash`: D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; L=$(grep -n "shared:" $D/run6.log | head -1 | cut -d: -f
+
+## Claude
+
+Backgrounds are the cost: 8.2 M of the 9.1 M draw-build cycles. Sprites are only 0.4 M. I'll look at the background drawing code.
+
+- tool `Bash`: sed -n 262,345p src/ps2/gsrender.c; sed -n 368,408p src/ps2/gsrender.c
+
+- tool `Bash`: sed -n 66,125p src/ps2/gsrender.c; sed -n 184,200p src/ps2/gsrender.c
+
+## Claude
+
+The profiling is done and the answer is clear, so I'm committing the counters as permanent log lines and writing up the result.
+
+- tool `Bash`: make compare | tail -1 && cat >> "docs/Running Walkthrough.md" <<'E'  ## Step 74: why the 8-player stage runs at 15 fps (2026-12-01)  Reproduced in PCSX2 (OpenG
+
+## Claude
+
+PCSX2 reproduces the slowness: the 8-player stage runs at a steady 15 fps, one frame per four vblanks. A frame costs about 15 M EE cycles against a 4.9 M budget. The GS is not the limit. The time goes to the EE preparing the background drawing.
+
+| Per frame (EE cycles) | Cycles |
+|---|---|
+| Rendering, all 8 screens | 11.7 M |
+| of which building the background draw lists | 8.2 M |
+| of which converting the tile set for upload (once per screen) | 2.3 M |
+| of which sprites | 0.4 M |
+| of which sending to the GS and waiting for it | 0.17 M |
+| Game logic | 3.3 M |
+
+Each 8×8 background tile gets its own textured-sprite packet. The wide view has about 5,000 tiles per screen, times 8 screens, at roughly 200 cycles each. Each screen's draw also reconverts and resends the 96 KB tile set.
+
+My earlier worry that the console's cost figure was only a stage-load spike was wrong. The 15 fps is steady, and the console's numbers match PCSX2's.
+
+**Options, not done yet, from cheapest:**
+1. **Skip the tile-set upload when nothing changed since the previous screen.** That saves about 2.4 M. It's a small change.
+2. **Cut the per-tile cost.** Do the fixed-point position maths and the texture setup once per row. That could save maybe half of the 8.2 M.
+3. **Build each background layer's tile packets once per frame, in room coordinates, and send them for every screen.** Only the GS offset and the scissor would change per screen. That saves about 7 M. It's the real fix, but it touches the blending, window and room-check paths in `gsrender.c`.
+
+Even with all three, the render would be near 3 M and the game 3.3 M, so about 6 M per frame. That's two vblanks, or 30 fps. Reaching 60 fps would also need the game's own 3.3 M cut, and I haven't looked at that.
+
+I recorded the cause, the way to reach the stage and the options as Step 74 of the walkthrough, and committed it with the new log counters as `0ef9bd7`. `make compare` is OK.
+
+To reach the stage, I wrote an input script for the menus. It takes about 4.5 minutes of wall time to get through the Multi-Pak message and the story intro. The old two-player replay doesn't work in one-world mode.
+
+Do you want me to start with option 1 and then option 2? They're low-risk and measurable in PCSX2. Option 3 can wait until we see how far those two get.
+
+## User
+
+Yes
+
+## User
+
+This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.
+
+<system-reminder>
+<tools-used-before-summary>Bash, Edit, Monitor, PushNotification, Read, ReadNotifications, SendUserFile, TaskStop, ToolSearch, Write</tools-used-before-summary>
+</system-reminder>
+Summary:
+1. Primary Request and Intent:
+   Requests in this segment, in order:
+   - Diagnose a real-hardware black screen (ELF run from LaunchELF on USB): "I boot the elf from LaunchELF and it's just a black screen", then "Actually I waited a little longer and it got to a red screen", then "It cycled through several colors, got to orange, and is now blinking blue and then white".
+   - "Could we hook this up to the VM over the network like we've done for SH1 and MGS1? It seems like that would be a lot easier" (the UDPFS/Neutrino/log-receiver setup).
+   - Fix crashes found on the console via the log, then "The game is running and hasn't crashed yet. I'm in an 8-player game, and it is very laggy, as expected".
+   - "I can confirm that Links 1 and 2 respond correctly. Let's turn off the debug readbacks and test on hardware".
+   - "Did PCSX2 lag too?"
+   - "It does run better in the menus, but it still lags quite a bit in the 8 player mode" (then "Ok, check the log").
+   - Scaling mock-ups: scale a 240x160 frame up to the ~426x240 cell with nearest then bilinear; compare the 3x3 grid "as it is now against the latter two options" (stretched sharp-bilinear and 3:2); make a 1080p version of the 3:2 grid and describe the 720p/1080p scaling factors; "Does the 1080p version also use the nearest neighbor, then bilinear filtering?"
+   - "I'm curious, what would we need to do to set up a port for Nintendo Switch homebrew?"; "It would be an addition"; "Yes" (document it in the Planning Doc as a later option).
+   - Most recent task: "Try to figure out via PCSX2 why the game runs so slowly".
+
+   Standing constraints (verbatim from CLAUDE.md and the user): "Web access: GitHub only without asking." "Never access tcrf.net (The Cutting Room Floor) in any way." "No `pkill -f <pattern>` in a command whose own command line contains the pattern." "No ROM, BIOS or extracted asset is ever committed." reference/ is never committed. Never share the user's email with external services. Don't copy FourSwordsRecomp code. Say "gstate", never "GS", for global state. "Never dismiss TLB Miss lines." Commit only when `make compare` reports `zeldaalttp.gba: OK`. Update `docs/Running Walkthrough.md`, `docs/Planning Doc.md` and `Claude Conversation.md` at milestones (archive script with all jsonl in `ls -tr` order; check 0 lines removed). Builds run under `systemd-run --user --scope -q -p MemoryMax=6G`. `rm` with a variable path uses `"${S:?}"`. Log over SIO, not printf. Don't start major new directions without go-ahead. PCSX2 uses OpenGL (Renderer=12) via tools/ps2/pcsx2_run.py. Push notifications at milestones if the tool is available. A hung PS2 needs a power cycle. Commit messages end with "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>". Use they/them for the user.
+
+2. Key Technical Concepts:
+   - Real PS2 vs PCSX2 differences: user-mode kseg0 (0x80000000+) access is an address error on hardware but allowed in PCSX2; unaligned loads/stores fault on a real EE but not in PCSX2.
+   - agbcc bitfield layout: full-width bitfields (`u16 x : 16`) sit at any byte offset (odd included); MIPS GCC then emitted a misaligned halfword access at the wrong offset. Fix: packed members in the build filter.
+   - GBA BIOS CpuSet/CpuFastSet ignore low address bits.
+   - Console remote tooling: Neutrino (ministack, UDPFS) boots a disc image served from the VM (HAL tools udpfs_serve.py, ps2_log.py, mkiso.py); IOP tty is sent as UDP port 18194; EE `write(1,…)` goes to the IOP tty via RPC (blocking), so a thread of its own sends from a ring. The UDP log arrives in bursts, so its timestamps are meaningless; use the in-game cycle counter.
+   - Thread priorities: smaller number = higher; main thread sets 64; the log thread now 8; busy-waits starve lower-priority threads.
+   - CP0 count register (`mfc0 $9`) is 32-bit and wraps every ~14.5 s at 294.9 MHz; sum deltas in 64 bits.
+   - 8-player shared world (ONE_WORLD, SHARED_WORLD): the world runs once in instance 0; 7 other view passes; SCREENS=8 draws 8 screens of 426x240 in a 1280x720 3x3 grid; in the wide view each cell shows the GBA's 240x160 picture 1:1 in the middle with extra background.
+   - GS renderer (src/ps2/gsrender.c): each `ps2_gsr_draw` uploads the whole 96 KB tile set + 32 CLUTs, builds a REGLIST draw packet with one textured sprite per 8x8 BG tile, and sends it by GIF DMA, waiting for completion.
+   - Scaling: 720p cell 426x240, 3:2 picture 360x240 (1.5x), 1080p cell 640x360, picture 540x360 (2.25x); sharp-bilinear = nearest 4x then bilinear down; the GS has no shaders, so it would need an intermediate texture or UV-offset trick (untested).
+   - Switch port analysis: devkitA64/libnx .nro; hard problem is 64-bit pointers vs the GBA 32-bit address map; option (a) pointers as 32-bit GBA addresses with base-plus-offset macros.
+   - GS XYOFFSET idea for sharing draw lists across screens (OFX unsigned 12.4, 0-4095 canvas; need prim coord base so OFX >= 0).
+   - Test route to the stage in PCSX2: mGBA-tested menu script converted to game frames (`--gameframes` + to_gameframes.py) as `build/ps2/replay_p1.inputs`/`replay.lag`; the old session replay can't (needs a link partner).
+
+3. Files and Code Sections:
+   - src/ps2/crash.c: `crash_report` now calls `ps2_color(0x0080FF)` (orange), logs CRASH lines, then loops `crash_word(0x0080FF, code); crash_word(0x00FFFF, s_frame.epc); crash_word(0xFFFF00, s_frame.badvaddr);`. `crash_word` shows a marker colour 3 s then 32 bits MSB first: black 0.5 s gap then 1.0 s... (cycles: marker 900000000, gap 150000000, bit 300000000), white = 1, dark blue 0x800000 = 0. `crash_wait` uses `DelayThread(2000)` (includes `<delaythread.h>`).
+   - src/ps2/main.c: `ps2_net_log_init();` called first in `main()`; `stage()` under HW_DIAG sleeps via DelayThread; stage colours red, yellow, green, blue, cyan, magenta, white.
+   - src/ps2/tlb.c: `#define SAVED(i) ((u8 *)(0x01900000u + (u32)(i) * 0x80000u))` (plain RAM, not kseg0); HW_DIAG `STAGE(c)` sub-stages in `ps2_tlb_map` (grey 0x808080 after 3 maps, 0x00FF80 after the EEPROM memset, 0xFF0080 after all maps), waits sleep with DelayThread.
+   - src/ps2/shared.c: same SAVED(i) change.
+   - src/ps2/frame.c: under `#ifdef NET_LOG`: `sNetRing[65536]`, `net_put(buf)` (DIntr copy into ring + '\n'), `net_thread` (writes lines to fd 1, `DelayThread(5000)` when empty), `ps2_net_log_init()` creates the thread (stack 8192, `t.initial_priority = 8`); `ps2_log` calls `net_put(buf)` after `sio_puts`. Includes `<string.h>`, `<unistd.h>`, `<delaythread.h>`, `extern void *_gp;`.
+   - src/ps2/bios.c: `CpuSet` aligns `src`/`dst` (`m = ctrl & (1<<26) ? 3 : 1`); `CpuFastSet` aligns to 4.
+   - tools/ps2/struct_align.py: before the struct walk, regex rewrites `u16/s16/u32/s32 name : 16|32;` (width equal to type size) to `T name __attribute__((packed));`.
+   - src/ps2/video.c: GS_RENDER branch returns right after `sFrameRender += count() - t0;` under `#ifdef NET_LOG` (no debug readbacks); `static u64 sTotal;` and a per-present delta sum; every 600 frames logs `rate: %u milli-fps (60000 = 60 fps)` (600 * 294912000 / ((sTotal - sT600)/1000)), `backgrounds %u, sprites %u of the draw build`, and `render split (cycles/frame): upload convert %u, upload send %u, draw build %u, draw send+wait %u` (counters in `ps2_gsr_prof[6]`, reset at n % 600 == 540). The `cost:` line is unchanged.
+   - src/ps2/gsrender.c: `u32 ps2_gsr_prof[6]` plus `pcount()`; timing in `upload()` (convert, send), in `ps2_gsr_draw` (build, send), and in `draw_bg_fn`/`draw_obj_fn` ([4] BG, [5] OBJ).
+   - Makefile.ps2: `ifdef NET_LOG … PS2_CFLAGS += -DNET_LOG … endif` before the HW_DIAG block.
+   - build-and-deploy (new, executable): `./build-and-deploy [--diag] [--no-build]`; flags `INSTANCES=8 SHARED_WORLD=1 ONE_WORLD=1 SCREENS=8 GS_RENDER=1 WIDE_VIEW=1 NET_LOG=1 [HW_DIAG=1]`; builds the ELF; SYSTEM.CNF `BOOT2 = cdrom0:\ZELDA.ELF;1`; `python3 $HAL/tools/mkiso.py build/ps2/zelda_ps2.iso … "ZELDA.ELF;1=build/ps2/zeldaalttp.elf"`; links `~/ps2serve/zelda_ps2.iso`; creates `build/ps2/usb/neutrino_zelda` from `~/ps2tools/neutrino_v1.8.0` with `default_dvd = "udpfs:zelda_ps2.iso"`; starts `$HAL/tools/udpfs_serve.py` and `ps2_log.py` (log `~/ps2serve/ps2.log`, linked as build/ps2/ps2.log).
+   - docs/Running Walkthrough.md: Step 73 (first console run over the network, crashes fixed) and Step 74 (why the 8-player stage runs at 15 fps and the options).
+   - docs/Planning Doc.md: new section "Planned, later: a Nintendo Switch homebrew port (user, 2026-12-01)".
+   - Claude Conversation.md: archived once this segment (446 lines added, 0 removed).
+   - Scratchpad (not committed): scale_compare.png, scale_zoom.png, grid_now/stretch/ratio.png, cells.png, grid_ratio_1080.png, t1.inputs/t2.inputs, gf1.txt, run*.log.
+   - Commits this segment: 0b9376c, dabcdc2, 918845a, 946c911, d29595e, c4cc61e, b0e2b1e, 02e2bdd, a3afbfd, 743887d, fe48270, a043e48, 0ef9bd7.
+   - Not committed: build/ps2/replay_p1.inputs and replay.lag (the stage-reaching script), which currently sit in build/ps2 (git-ignored).
+
+4. Errors and fixes:
+   - Red crash colour identical to the "main entered" stage: crash colour changed to orange plus blinking address bits.
+   - Log thread starved by main's busy-waits and later by game threads: waits changed to DelayThread; thread priority raised to 8.
+   - Missing `DelayThread` declaration: added `#include <delaythread.h>`.
+   - Malformed `stage()` do/while edit in main.c, and in crash.c: rewrote as `do { DelayThread(2000); read count } while (...)`.
+   - Crash 1: kseg0 store (0x81900000) in ps2_tlb_map: SAVED(i) moved to plain 0x01900000.
+   - Crash 2: unaligned load in CpuSet (0x0014D531, a ROM pointer missing the 0x08 byte; source of the odd pointer not investigated): aligned addresses in bios.c.
+   - Crash 3: unaligned halfword store at odd offset; also a wrong-offset bug (offset 7 vs ARM's 8): packed members in struct_align.py.
+   - The `rate` line wrapped the 32-bit counter (236 fps shown): 64-bit sum.
+   - Wrong first reading of the console cost lines (looked like a stage-load spike): steady-state in PCSX2 shows 15 fps constantly.
+   - A TEMP dump hack (every 400 frames) distorted the cost lines (9.9 M "game"): reverted via git checkout of video.c.
+   - Old session replay never reached the stage in PCSX2 (lobby needs a link partner; p1-only inputs with one-world): wrote a script, tested on mGBA first for screens, converted to game frames; it reaches the stage at ~185-232 s wall time.
+   - Python scan for 1280x720 PNGs over the home directory timed out (stopped with TaskStop); X display search for screenshots failed (window not found), abandoned in favour of the dump route.
+   - An earlier monitor with a buggy awk filter printed nothing; checked the log directly.
+
+5. Problem Solving:
+   - Solved: real-hardware boot works at 720p and 8 Links run in one stage; remote deploy/log works over the network; four console-only crashes fixed (kseg0, unaligned CpuSet, packed bitfields, log thread starvation); debug readbacks disabled in console builds; frame-rate measurement added.
+   - Diagnosed: the 8-player stage runs at 15 fps (PCSX2 reproduces, steady, one frame per 4 vblanks); per-frame EE cycles (budget 4.9 M): render 11.7 M (upload convert 2.3 M, upload send 0.12 M, draw build 9.0 M of which backgrounds 8.2 M and sprites 0.39 M, GS wait 0.17 M) plus game 3.3 M. The EE (CPU packet building) is the limit, not the GS.
+   - Ongoing/unexamined: the game logic's 3.3 M per frame in the shared world; the odd 0x0014D531 CpuSet source pointer upstream (works now via alignment); remaining unaligned/kseg0-type real-hardware faults may still appear.
+
+6. All user messages:
+   - "I boot the elf from LaunchELF and it's just a black screen"
+   - "[Request interrupted by user] Actually, I waited a little longer and it got to a red screen"
+   - "It cycled through several colors, got to orange, and is now blinking blue and then white"
+   - "Could we hook this up to the VM over the network like we've done for SH1 and MGS1? It seems like that would be a lot easier"
+   - "The game has crashed. Are you receiving input?"
+   - "It's on the color sequence again"
+   - "The console has switched to 720p mode but is still showing debug colors"
+   - "It briefly showed the title screen in the upper left corner before crashing"
+   - "The game is running and hasn't crashed yet. I'm in an 8-player game, and it is very laggy, as expected"
+   - "I can confirm that Links 1 and 2 respond correctly. Let's turn off the debug readbacks and test on hardware"
+   - "Did PCSX2 lag too?"
+   - "It does run better in the menus, but it still lags quite a bit in the 8 player mode"
+   - "Ok, check the log"
+   - "take the 240x160 frame from one of the screenshots and scale it up to fill the ~420x240 frames we've created for the 3x3 grid. What does it look like if you scale using nearest nearest neighbor and then apply bilinear filtering?"
+   - "Compare the 3x3 grid as it as now against the latter two options"
+   - "Create another version of the 3:2 filtered grid, but scale up to 1920x1080. Describe the scaling factors for 720p and 1080p"
+   - "Does the 1080p version also use the nearest neighbor, then bilinear filtering?"
+   - "I'm curious, what would we need to do to set up a port for Nintendo Switch homebrew?"
+   - "It would be an addition"
+   - "Yes"
+   - "Try to figure out via PCSX2 why the game runs so slowly"
+   (System notifications about background tasks and the date change were not user messages.)
+
+7. Pending Tasks:
+   - Report the slowness findings to the user (the final reply was not yet written): the 15 fps cause, the numbers, and the options; ask which to implement.
+   - Candidate optimisations (none started, need the user's go-ahead): (1) skip the tile-set upload/convert in each screen's draw when VRAM tiles/palettes are unchanged (~2.4 M cycles); (2) reduce the ~200 cycles per BG tile (hoist xyz/TEX0 per row, fixed-point); (3) build each room layer's tile packets once per frame in room coordinates and send them per screen with only XYOFFSET and scissor changing (~7 M saved; the room-check, window and blending paths need care); (4) profile the game's own 3.3 M per frame.
+   - Previously planned, not requested now: Links 5-8 sprites and palettes, free start tiles, player count, multitap, memory-card saves, the refresh-rate option (documented, not planned), the Switch port (documented, later), scaling choice for the grid (stretched 426x240 vs 3:2 360x240; at 1080p 640x360/540x360) is awaiting the user's decision; I made no code changes for it.
+   - Possible cleanup: the stage-reaching replay inputs in build/ps2 (git-ignored) could be turned into a documented script.
+
+8. Current Work:
+   Investigating why the 8-player stage is slow. After the user's "Try to figure out via PCSX2 why the game runs so slowly", I built a way to reach the stage in PCSX2 (mGBA-tested menu script converted to game frames), measured it (steady 15 fps; render 11.7 M and game 3.3 M cycles/frame), added counters (`ps2_gsr_prof`) for the render phases, found that backgrounds' draw-list building (8.2 M/frame of 9.0 M) is the dominant cost, wrote Step 74 in docs/Running Walkthrough.md with the options, and committed it as 0ef9bd7 (make compare OK). The last tool call was that commit; the reply to the user explaining the findings had not been written yet.
+
+9. Optional Next Step:
+   Send the user a reply for "Try to figure out via PCSX2 why the game runs so slowly" stating that PCSX2 reproduces the lag (steady 15 fps in the 8-player shared world, one frame per 4 vblanks), the per-frame numbers (render 11.7 M: upload convert 2.3 M, draw build 9.0 M with backgrounds 8.2 M and sprites 0.4 M, GS wait 0.17 M; game 3.3 M; budget 4.9 M per 60 Hz frame), the conclusion (EE-bound building one sprite packet per 8x8 BG tile for about 5000 tiles per screen on each of 8 screens, plus re-uploading the 96 KB tile set per screen; the GS is not the limit), and the ranked options (1: skip redundant uploads, 2: cheaper per-tile code, 3: shared room-space draw lists with per-screen XYOFFSET, 4: profile the game's 3.3 M), then ask which to do first. Do not start implementing until the user chooses.
+
+If you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at: /home/alex/.claude/projects/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9.jsonl
+Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, do not preface with "I'll continue" or similar. Pick up the last task as if the break never happened.
+
+The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was written without seeing them, so something it says has not happened yet may already have happened in them.
+
+- tool `Bash`: grep -n "upload\|^void\|^static" src/ps2/gsrender.c | head -80
+
+- tool `Read`: /home/alex/Documents/zeldaalttp-ps2/src/ps2/gsrender.c
+
+- tool `Bash`: grep -n "ps2_gsr\|ps2_tlb_select\|ps2_view\|shared_view\|SCREENS\|GS_RENDER" src/ps2/video.c src/ps2/shared.c | head -60; sed -n '/## Step 74/,$p' "docs/Running
+
+- tool `Bash`: python3 - <<'E' p='src/ps2/gsrender.c' s=open(p).read() a=s.index('static void upload(void)') b=s.index('    for (t = 0; t < 32; t++)\n        put_clut',a) new=
+
+- tool `Bash`: cat /home/alex/.claude/projects/-home-alex-Documents-zeldaalttp-ps2/memory/pcsx2-f8-screenshot.md; cd /home/alex/Documents/zeldaalttp-ps2; sed -n 1,200p ../tp-p
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; ls ../tp-ps2/tools/ps2/offscreen*; head -40 ../tp-ps2/tools/ps2/offscreen; echo DISPLAY=$DISPLAY
+
+- tool `Bash`: Run the new build in PCSX2 up to the stage and screenshot
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; python3 - <<'E' p='src/ps2/gsrender.c' s=open(p).read() a=s.index('static void draw_bg(int b)\n{') b=s.index('static con
+
+- tool `ToolSearch`: 
+
+## Claude
+
+I'll pick this up when the PCSX2 run finishes, which takes about five minutes.
+
+- tool `Bash`: S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; grep -E "cost:|rate:|render split|backgrounds" $S/run7.l
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/after1.png
+
+- tool `Bash`: Run the packet comparison check in PCSX2
+
+- tool `ReadNotifications`: 
+
+## Claude
+
+I'll check the packet comparison when that run finishes, in about five minutes.
+
+- tool `Bash`: S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; cat /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2
+
+- tool `Bash`: S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; grep -E "rate:|BGCHECK" $S/run8.log | awk '{$1="";$2="";
+
+## Claude
+
+No packet differences in over 40,000 calls, but this run ended before reaching the stage, so the wide-view room path hasn't been checked yet. I'm rerunning it with a longer time limit.
+
+- tool `Bash`: Longer packet check run reaching the stage
+
+## Claude
+
+The longer check run takes about nine minutes. I'll report once it finishes.
+
+- tool `Bash`: cat /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/tasks/bwaw6sa44.output
+
+## Claude
+
+In the stage, 230,000 calls produced no differences, so the new loop's packets are byte-identical to the old ones. Now I'm removing the check and measuring the speed.
+
+- tool `Bash`: Measure the new background loop in PCSX2
+
+## Claude
+
+The new build is being measured in PCSX2, which takes about nine minutes.
+
+- tool `Bash`: S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; cat /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/after2.png
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/check.png
+
+- tool `Bash`: Run the old renderer to the same point and screenshot
+
+## Claude
+
+I'm running the old renderer to the same point to compare, which takes about nine minutes.
+
+- tool `Bash`: S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; cat /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/base.png
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/grid_now.png
+
+- tool `Bash`: Screenshot bursts from old and new renderers
+
+## Claude
+
+The two screenshot bursts take about 18 minutes in total. Nothing is committed yet, and nothing will be until the portal difference is explained.
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/burst_old.png
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/burst_new.png
+
+## Claude
+
+Both builds cycle through the same four portal frames, so it's animation and the renderers match. Now I'll write this up and commit.
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad cat >> "docs/Runn
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad (cd ~/.claude/pro
+
+- tool `PushNotification`: 
+
