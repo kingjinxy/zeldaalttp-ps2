@@ -2,6 +2,7 @@
 #include "rt.h"
 
 struct Cpu gCpu;
+void gba_seen(u32 r0) { (void)r0; }
 extern const struct Entry gEntries[];
 extern const int gNumEntries;
 struct GbaCpu { u32 r0, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, sp, lr, N, Z, C, V; };

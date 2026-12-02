@@ -1,7 +1,7 @@
 // Switch experiment: boots the translated game (rom2c.py) on the PC, one or two linked players, no sound. The hardware is the PS2
 // port's (src/ps2/bios.c, io.c, frame.c, glue/arm_ports.c) written against a GBA memory of its own instead of mapped
 // addresses; frames are drawn by the vendored mGBA software renderer.
-//   boot ROM FRAMES [--players 2] [--inputs1 FILE] [--inputs FILE] [--lag FILE] [--shot N,N,...] [--out DIR]
+//   boot ROM FRAMES [--players N] [--one-world 1] [--inputs0 FILE] [--inputs1 FILE] [--inputs FILE] [--lag FILE] [--shot N,N,...] [--out DIR]
 // FILE formats and frame numbers (game frames) as src/ps2/input.c.
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,7 +20,7 @@ struct Cpu gCpu;
 #define MAX_LINES 4096
 static u8 rom[0x1000000], junk[64];
 static struct Gba {
-    u8 ewram[0x40000], iwram[0x8000], io[0x400], pal[0x400], vram[0x18000], oam[0x400], eeprom[8192];
+    u8 G_ewram[0x40000], G_iwram[0x8000], G_io[0x400], G_pal[0x400], G_vram[0x18000], G_oam[0x400], eeprom[8192];
     u32 eepromAt;
     u8 moved[0x1000];  // 0x04001000: the arrays the port moves out of the GBA's RAM (tools/ps2/moved.py)
     struct Cpu cpu;  // while another one runs
@@ -28,17 +28,18 @@ static struct Gba {
     color_t pixels[256 * 160];
     ucontext_t ctx;
     int nIn, in;
+    u16 held;
     u32 inFrame[MAX_LINES];
     u16 inKeys[MAX_LINES];
-} sGba[2], *G = sGba;  // G: the running one
-static int sPlayers = 1;
+} sGba[8], *G = sGba;  // G: the running one
+static int sPlayers = 1, sGames = 1, sOneWorld, sPeek = -1, sShared, sHolder;
 static ucontext_t sMain;
-#define ewram G->ewram
-#define iwram G->iwram
-#define io G->io
-#define pal G->pal
-#define vram G->vram
-#define oam G->oam
+#define ewram G->G_ewram
+#define iwram G->G_iwram
+#define io G->G_io
+#define pal G->G_pal
+#define vram G->G_vram
+#define oam G->G_oam
 #define eeprom G->eeprom
 #define sEepromAt G->eepromAt
 #define IO16(o) (*(u16 *)(io + (o)))
@@ -57,8 +58,13 @@ static void die(const char *fmt, u32 v)
 
 // ---- memory ----------------------------------------------------------------------------------------------------------
 
+static u8 *peek(u32 a);
+
 static u8 *mem(u32 a)
 {
+    u8 *p;
+    if (sPeek >= 0 && (p = peek(a)))
+        return p;
     switch (a >> 24) {
     case 2: return ewram + (a & 0x3FFFF);
     case 3: return iwram + (a & 0x7FFF);
@@ -86,8 +92,9 @@ void *tr_ptr(u32 a, int write)
     if (a == 0x04000006)  // VCOUNT: a line further on each read, as io.c
         IO16(6) = (IO16(6) + 1) % 228;
     if (a - 0x04000128 < 2 && sPlayers > 1) {  // SIOCNT: the status bits are the cable's (link.c)
-        int i = G - sGba;
-        IO16(0x128) = (IO16(0x128) & ~0x7C) | 8 | (i ? 4 : 0) | i << 4;
+        int i = sPeek >= 0 ? sPeek : sShared ? sHolder : G - sGba;  // the player whose bytes are in place
+        u16 *cnt = (u16 *)mem(0x04000128);
+        *cnt = (*cnt & ~0x7C) | 8 | (i ? 4 : 0) | (i & 3) << 4;  // two ID bits: bit 6 is the error flag
     }
     return mem(a);
 }
@@ -170,11 +177,11 @@ void tr_write(u32 a, u32 v, int size)
 
 #define MAGIC 0xFFFFFFF0u
 
-static u32 call(u32 addr, u32 a0, u32 a1)
+static u32 call3(u32 addr, u32 a0, u32 a1, u32 a2)
 {
     struct Cpu save = gCpu;
     u32 r;
-    gCpu.r[0] = a0, gCpu.r[1] = a1, gCpu.r[14] = MAGIC | 1, gCpu.r[15] = addr;
+    gCpu.r[0] = a0, gCpu.r[1] = a1, gCpu.r[2] = a2, gCpu.r[14] = MAGIC | 1, gCpu.r[15] = addr;
     do
         gstate_run(gCpu.r[15]);
     while ((gCpu.r[15] | 1) != (MAGIC | 1));
@@ -184,6 +191,13 @@ static u32 call(u32 addr, u32 a0, u32 a1)
 }
 
 #define LINK 0x02030790u  // the game's link state (link.c)
+
+static u32 call(u32 addr, u32 a0, u32 a1) { return call3(addr, a0, a1, 0); }
+
+static u32 sHandlers[9];  // entity handlers by type, filled in main()
+static u32 sDelete, sAfterList1, sAfterAll;
+
+#include "handlers.h"  // boot.sh: addresses of the functions the ports call, from the ELF
 
 // ---- the ARM routines the game runs from RAM (glue/arm_ports.c) ------------------------------------------------------
 
@@ -272,8 +286,6 @@ static void arm_tilemap(u32 dst, u32 src)  // sub_08008FA4
     }
 }
 
-static u32 sHandlers[9];  // entity handlers by type, filled in main()
-static u32 sDelete, sAfterList1, sAfterAll;
 
 static void update_entities(void)
 {
@@ -375,15 +387,6 @@ u32 gba_untranslated(const char *name)
 
 // ---- the changed functions' calls to the port (portrom.py, rom2c.py) -------------------------------------------------
 
-void gs_hook_ps2_as_player(u32 e)  // AS_PLAYER (include/variables.h): is it me?
-{
-    (void)e;
-    gCpu.r[0] = R8(0x03000414) == gCpu.r[0];
-    gCpu.r[15] = gCpu.r[14];
-}
-
-void gs_hook_ps2_as_player_end(u32 e) { (void)e, gCpu.r[15] = gCpu.r[14]; }
-
 // ---- video -----------------------------------------------------------------------------------------------------------
 
 static void hblank_dma(struct GBAVideoRenderer *r, int y)  // as video.c
@@ -469,12 +472,12 @@ static void vblank(void)  // frame.c's ps2_vblank_run
     IO16(4) |= 1;
 }
 
-static void shot(void)
+static void shot(int player)
 {
     char name[512];
     FILE *f;
     int x, y;
-    snprintf(name, sizeof name, "%s/boot_p%d_%05u.ppm", sOut, (int)(G - sGba), sFrame);
+    snprintf(name, sizeof name, "%s/boot_p%d_%05u.ppm", sOut, player, sFrame);
     if (!(f = fopen(name, "wb")))
         die("can't write the shot of frame %u", sFrame);
     fprintf(f, "P6\n240 160\n255\n");
@@ -515,14 +518,18 @@ static void frame(void)  // one VBlankIntrWait: this player's frame is done
     gCpu = G->cpu;
 }
 
+static void vblank(void);
+#include "shared.h"
+
 // ---- the link cable (link.c) -----------------------------------------------------------------------------------------
 
 static void serial(const u16 *m)  // sub_0800C7E8, the game's serial interrupt handler, on G
 {
     s32 send, recv;
     int k;
-    IO16(0x120) = m[0], IO16(0x122) = m[1], IO16(0x124) = m[2], IO16(0x126) = m[3];
-    W8(LINK + 7, (IO16(0x128) >> 6) & 1);
+    for (k = 0; k < 4; k++)
+        *(u16 *)mem(0x04000120 + 2 * k) = m[k];
+    W8(LINK + 7, (*(u16 *)mem(0x04000128) >> 6) & 1);
     if (m[0] == 0xFEFE && (s32)R32(LINK + 0x18) > 11) {  // a packet starts
         u32 t = R32(LINK + 0x24);
         W32(LINK + 0x18, (u32)-1);
@@ -539,7 +546,7 @@ static void serial(const u16 *m)  // sub_0800C7E8, the game's serial interrupt h
     }
     send = R32(LINK + 0x14);
     if (send <= 11)
-        IO16(0x12A) = R16(R32(LINK + 0x20) + 2 * send);
+        W16(0x0400012A, R16(R32(LINK + 0x20) + 2 * send));
     if (send <= 12)
         W32(LINK + 0x14, ++send);
     recv = R32(LINK + 0x18);
@@ -552,14 +559,17 @@ static void serial(const u16 *m)  // sub_0800C7E8, the game's serial interrupt h
     if (recv <= 11)
         W32(LINK + 0x18, recv + 1);
     if (R8(LINK + 0)) {
-        IO16(0x10E) = 0;
+        *(u16 *)mem(0x0400010E) = 0;
         if (send <= 12) {
-            IO16(0x128) |= 0x80;
-            IO16(0x10E) = 0xC0;
+            *(u16 *)mem(0x04000128) |= 0x80;
+            *(u16 *)mem(0x0400010E) = 0xC0;
         }
     }
     W8(LINK + 9, 0);
 }
+
+// player i for memory accesses: its own memory, or with the world shared its own bytes over the world
+#define SELECT(i) (sShared ? (void)(G = &sGba[0], sPeek = (i) ? (i) : -1) : (void)(G = &sGba[i]))
 
 static void link_exchange(void)
 {
@@ -568,14 +578,22 @@ static void link_exchange(void)
     if (sPlayers < 2)
         return;
     for (n = 0; n < 16; n++) {
-        G = &sGba[0];
+        SELECT(0);
         if (!(IO16(0x128) & 0x80))  // did the parent start a transfer?
             break;
         IO16(0x128) &= ~0x80;
-        for (i = 0; i < 4; i++)
-            m[i] = i < sPlayers ? (G = &sGba[i], IO16(0x12A)) : 0xFFFF;
-        for (i = 0; i < sPlayers; i++)
-            G = &sGba[i], serial(m);
+        int live = sShared ? sPlayers : sGames;
+        for (i = 0; i < 4; i++) {
+            if (i >= sPlayers)
+                m[i] = 0xFFFF;
+            else if (i < live)
+                SELECT(i), m[i] = *(u16 *)mem(0x0400012A);
+            else
+                m[i] = m[0];  // a viewport with no game yet: player 1's words
+        }
+        for (i = 0; i < live; i++)
+            SELECT(i), serial(m);
+        SELECT(0);
     }
 }
 
@@ -586,24 +604,56 @@ static void game(void)  // a coroutine per player
         call(0x0800B085, 0, 0);
 }
 
-static void run(void)  // main.c's loop: a game frame each, drawn; then the link
+static void draw(int i)  // the running memory is player i's: its screen, its keys for the next frame
+{
+    struct Gba *own = &sGba[i];
+    double t = now();
+    render();
+    sRenderTime += now() - t;
+    if (wanted(sFrame + 1))
+        sFrame++, shot(i), sFrame--;
+    while (own->in < own->nIn && own->inFrame[own->in] <= sFrame + 1)
+        own->held = own->inKeys[own->in++];
+    IO16(0x130) = 0x3FF & ~own->held;
+}
+
+static void run(void)  // main.c's loop
 {
     for (;;) {
         int i;
-        double t;
-        for (i = 0; i < sPlayers; i++) {
-            G = &sGba[i];
+        if (sShared) {  // the world's frame in player 1's coroutine, then a view pass for each other player
+            G = &sGba[0];
+            sNDrawn = 0;
             swapcontext(&sMain, &G->ctx);
-            t = now();
-            render();
-            sRenderTime += now() - t;
-            if (wanted(sFrame + 1)) {
-                sFrame++, shot(), sFrame--;
+            draw(0);
+            if (!in_stage()) {
+                sShared = 0;
+                fprintf(stderr, "frame %u: shared: left the stage\n", sFrame);
+            } else {
+                gCpu = G->cpu;
+                gCpu.r[13] -= 64;
+                sInView = 1;
+                for (i = 1; i < sPlayers; i++) {
+                    overlay_swap(i, 0);
+                    view_pass();
+                    draw(i);
+                }
+                overlay_swap(0, 0);
+                sInView = 0;
+                if (arrow_manager())
+                    W8(arrow_manager() + 0x68, 0xFF);
             }
-            while (G->in < G->nIn && G->inFrame[G->in] <= sFrame + 1)
-                IO16(0x130) = 0x3FF & ~G->inKeys[G->in], G->in++;
+            link_exchange();
+        } else {
+            for (i = 0; i < sGames; i++) {  // one game frame each, drawn; then the link
+                G = &sGba[i];
+                swapcontext(&sMain, &G->ctx);
+                draw(i);
+            }
+            link_exchange();
+            if (sOneWorld)
+                try_enter();
         }
-        link_exchange();
         if (++sFrame >= sFrames) {
             double all = now() - sStart;
             printf("%u frames, %d players, in %.2f s: %.2f ms a frame (game %.2f, drawing %.2f)\n", sFrame, sPlayers, all,
@@ -726,7 +776,6 @@ void gba_swi(u32 n, u32 *r0, u32 *r1, u32 *r2, u32 *r3)
 
 // ---- main ------------------------------------------------------------------------------------------------------------
 
-#include "handlers.h"  // check.sh: addresses of the functions the ports call, from the ELF
 
 static void read_inputs(struct Gba *g, const char *file)
 {
@@ -766,9 +815,13 @@ int main(int argc, char **argv)
         else if (!strcmp(o, "--out"))
             sOut = v;
         else if (!strcmp(o, "--players"))
-            sPlayers = atoi(v) > 1 ? 2 : 1;
+            sPlayers = atoi(v) < 1 ? 1 : atoi(v) > 8 ? 8 : atoi(v);
         else if (!strcmp(o, "--inputs"))
             read_inputs(&sGba[0], v), read_inputs(&sGba[1], v);
+        else if (!strcmp(o, "--inputs0"))
+            read_inputs(&sGba[0], v);
+        else if (!strcmp(o, "--one-world"))
+            sOneWorld = atoi(v);
         else if (!strcmp(o, "--inputs1"))
             read_inputs(&sGba[1], v);
         else if (!strcmp(o, "--lag") && (f = fopen(v, "r"))) {
@@ -779,6 +832,13 @@ int main(int argc, char **argv)
             return fprintf(stderr, "bad option %s %s\n", o, v), 2;
     }
     set_handlers();
+    sGames = sOneWorld ? 1 : sPlayers;
+    {
+        u32 r, o;
+        for (r = 0; r < NOVERLAY; r++)
+            for (o = sOverlay[r][0]; o < sOverlay[r][1]; o++)
+                sPerPlayer[o / 8] |= 1 << (o % 8);
+    }
     for (p = 0; p < sPlayers; p++) {
         G = &sGba[p];
         memset(eeprom, 0xFF, sizeof eeprom);
@@ -791,8 +851,8 @@ int main(int argc, char **argv)
 #pragma push_macro("oam")
 #undef vram
 #undef oam
-        G->renderer.d.vram = (uint16_t *)G->vram;
-        G->renderer.d.oam = (union GBAOAM *)G->oam;
+        G->renderer.d.vram = (uint16_t *)G->G_vram;
+        G->renderer.d.oam = (union GBAOAM *)G->G_oam;
 #pragma pop_macro("vram")
 #pragma pop_macro("oam")
         G->renderer.d.cache = NULL;

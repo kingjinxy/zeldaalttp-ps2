@@ -28367,3 +28367,134 @@ With the moved arrays and the eight replaced functions, two-player play matches 
 
 - tool `PushNotification`: 
 
+## Claude
+
+**Your modified game code now translates and runs.** It's committed as `c84de71`, and `make compare` is OK.
+
+The changes inside the game turned out to be small: eight functions, the relocated per-player arrays and the player tables with room for eight. So I didn't rebuild the whole game:
+
+- The original ROM is relinked with the arrays at their new addresses, keeping the code layout the same.
+- Only the eight changed functions are compiled from your C, and each one replaces its original.
+
+**Check:** your two-player session over 40,000 frames compares with mGBA exactly as the unmodified translation did: 18 of 20 frames identical, and 30 and 16 pixels differ in the other two. It runs at 0.38 ms a frame on this PC. One bug on the way was mine: a menu patch at the wrong address sent the game into A Link to the Past, where it looped.
+
+**What this doesn't test:** the new behaviour in those eight functions. They only act differently once the world is shared. So far the check shows that moving the data and swapping in the functions broke nothing.
+
+**Still to do before it matches your PS2 build.** These parts are PS2 platform code rather than game code, so translation doesn't cover them:
+
+| Part | What it needs | Size |
+|---|---|---|
+| Shared world and 8 players | Rewrite `shared.c` for the host's memory. It reads game pointers directly, which a 64-bit machine can't do. | About 450 lines; the main job left |
+| 3×3 grid and wide view | mGBA's renderer can draw a wider view. The PS2 graphics code won't carry over, so the room edges need new code. | Medium |
+| Switch video, controllers and saves | devkitPro | Medium; needs your OK for its download site |
+
+**I'd do the shared world next.** It's the riskiest remaining piece, and your PS2 build gives a working version to compare against. The other order would be to put this two-player version on the Switch first and find out how fast it really runs there.
+
+Should I go on with the shared world?
+
+## User
+
+Yes
+
+## Claude
+
+Before porting I need the exact one-world flow from the PS2 build, which is the configuration you run (8 players, one world):
+
+- tool `Bash`: Read the one-world flow and collect addresses
+
+- tool `Bash`: Write the shared world port and build it
+
+- tool `Bash`: Show the failing lines
+
+- tool `Bash`: Rename the clashing field and rebuild
+
+## Claude
+
+It builds. First a regression check on the two-player replay, then eight players with one world, using the input script from the PS2 measurements.
+
+- tool `Bash`: Check two players still match, then try eight
+
+## Claude
+
+Two players still match mGBA in all 14 frames. Eight players reach the shared world at frame 16532, but it drops out three frames later. I'll look at what's on screen around that point.
+
+- tool `Bash`: Capture the screens around the shared-world exit
+
+- tool `Bash`: Capture the screens around the shared-world exit
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/eight/grid.png
+
+- tool `Bash`: Fix the link ID and log the view passes
+
+- tool `Bash`: Full rebuild, then read the active check
+
+- tool `Bash`: Print the key-packet state in the view pass
+
+- tool `Bash`: Read the raw link register and rerun
+
+- tool `Bash`: Trace which step of the view pass changes the state
+
+- tool `Bash`: Trace the state changes in the first view pass
+
+- tool `Bash`: Read the state handler that raises the error
+
+- tool `Bash`: Log the packets and key ring each view receives
+
+- tool `Bash`: Read the packet arrival checks
+
+## Claude
+
+Chasing the error: the viewing players' packets arrive empty, so the game decides they've dropped off the link. Checking my serial handler.
+
+- tool `Bash`: Show the serial handler and exchange
+
+- tool `Bash`: Dump the raw packet buffers
+
+- tool `Bash`: Dump the link state before and after the view's step
+
+- tool `Bash`: Find what copies packets into the per-player slots
+
+- tool `Bash`: Look for the packet copy into the slots
+
+## Claude
+
+The walkthrough shows the PS2 port hit this same bug ("the view pass never ran"). Reading what fixed it there:
+
+- tool `Bash`: Read how the PS2 port fixed it
+
+## Claude
+
+Found it: my own mistake. The packet buffer `gUnknown_03000FF8` lies inside a range the port moves, so it now lives at `0x040015D8`. The host still passed the old address.
+
+- tool `Bash`: Use the moved address and run eight players again
+
+- tool `Bash`: Log the views' sync state again
+
+- tool `Bash`: Log player one's link state around entry
+
+- tool `Bash`: Watch writes to the outgoing packet type
+
+- tool `Bash`: Identify the code that zeroes the packet type
+
+- tool `Bash`: Try delaying entry into the shared world
+
+- tool `Bash`: Log the link words around a delayed entry
+
+- tool `Bash`: Mask the link ID and run eight players
+
+## Claude
+
+**The eight-player shared world now holds:** about 9,500 frames in the stage, at 0.69 ms a frame. Now to look at the screens.
+
+- tool `Bash`: Assemble the eight screens into grids
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/eight/grid25990.png
+
+## Claude
+
+This matches your PS2 build's eight-player screen: each player has their own camera in the same room. Final checks and commit.
+
+- tool `Bash`: Regression check, document and commit
+
+- tool `SendUserFile`: 
+

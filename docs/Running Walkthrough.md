@@ -1994,3 +1994,21 @@ moved memory, not the new behaviour of the 8 functions: `AS_PLAYER` is only "is 
 
 **Not done:** the shared world, 8 players and the wide view are platform code (`src/ps2/shared.c`, `video.c`), written
 against mapped GBA addresses with native pointers; the PC host needs them rewritten with its memory accessors.
+
+## Step 83: the shared world and 8 players in the PC host (2026-12-02)
+
+`tools/switch/shared.h` is `src/ps2/shared.c` (ONE_WORLD) against `boot.c`'s memory: overlay swaps, the view pass, the
+entity draw watch (`rt.h`'s `GSTATE_TRACE`), entering with players 5-8's records, and `AS_PLAYER`. Run:
+`boot OUT/port.gba N --players 8 --one-world 1 --inputs0 build/ps2/replay_p1.inputs --lag build/ps2/replay.lag`.
+
+**Three bugs of the host's own,** each ending in the game's "communication error" three frames after entering:
+- `gUnknown_03000FF8` (the packet buffer) lies in a moved range: its address is now 0x040015D8, not the old one.
+- the serial handler read SIOCNT through the status-bit read instead of the raw register, as `link.c` does.
+- the status read put `ID << 4` in SIOCNT: IDs 4-7 set bit 6, the error flag. `src/ps2/io.c`/`link.c` have the same
+  expression; there the reader is hand-written C, which reads the register raw. Not changed; check before relying on it.
+Also: after editing `rt.h`, every `code*.c` must be recompiled (the entity watch silently recorded nothing).
+
+**Result:** 8 players enter the shared world at frame 16532 and stay to the end of the run (26,000 frames); eight screens,
+each with its own camera. The 2-player replay is unchanged against mGBA. **Speed on the PC:** 0.69 ms a frame with 8
+players over the whole run (game 0.26, drawing 0.43; the run includes the one-player menus). The stage replay barely moves
+player 1 and gives players 2-8 no input, so their movement is untested.
