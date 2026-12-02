@@ -53,6 +53,31 @@ static u64 *sTag;         // the open REGLIST tag (count in NLOOP)
 u32 ps2_gsr_prof[6];  // EE cycles per frame, summed over the screens: tile upload (convert, send), draw list build, draw send+wait
 static u32 pcount(void) { u32 c; __asm__ volatile("mfc0 %0, $9" : "=r"(c)); return c; }
 
+// Packets kept elsewhere (the room strips) are spliced into the draw list by pointing at them: it then goes out as a DMA
+// source chain of references.
+#define NSPLICE 1024
+static struct { u64 *at, *data; u32 qwc; } sSplice[NSPLICE];
+static int sNSplice;
+
+static void send_spliced(u64 *buf, u64 *end)
+{
+    static u64 chain[(2 * NSPLICE + 1) * 2] __attribute__((aligned(64)));
+    u64 *c = chain, *from = buf;
+    int i;
+#define REF(id, data, qwc) (*c++ = (u64)(qwc) | (u64)(id) << 28 | (u64)((u32)(data) & 0x0FFFFFFF) << 32, *c++ = 0)
+    for (i = 0; i < sNSplice; i++) {
+        if (sSplice[i].at != from)
+            REF(3, from, (sSplice[i].at - from) / 2);
+        from = sSplice[i].at;
+        REF(3, sSplice[i].data, sSplice[i].qwc);
+    }
+    REF(0, from, (end - from) / 2);  // refe: the last (the closing TEXFLUSH is always there)
+#undef REF
+    FlushCache(0);
+    dmaKit_send_chain(DMA_CHANNEL_GIF, chain, 0);
+    dmaKit_wait(DMA_CHANNEL_GIF, 0);
+}
+
 static void send(u64 *buf, u64 *end)
 {
     u32 qwc = (end - buf) / 2;
@@ -147,6 +172,7 @@ static void put_clut(u64 **p, u32 addr, const u16 *pal)
 }
 
 static u8 sBlank[3072];  // tiles of colour 0 only, as last uploaded
+static u32 sBlankGen;     // bumped when a BG tile's entry in it changes
 
 // Tiles go up a row of 32 (1 KB, texture rows 8k .. 8k + 7) at a time, and only the rows that differ from what the GS
 // already holds (sShadow): between screens of one shared world, and between frames, few do.
@@ -195,6 +221,8 @@ static void upload(void)
                 u32 *o = d + t % 32, any = 0;
                 for (r = 0; r < 8; r++)
                     any |= o[r * 32] = sShadow[t * 8 + r] = src[t * 8 + r];
+                if (t < 2048 && sBlank[t] != !any)
+                    sBlankGen++;
                 sBlank[t] = !any;  // all colour 0: nothing to draw
             }
         }
@@ -398,6 +426,91 @@ static void room_check(void)
     }
 }
 
+// one BG tile's six registers: TEX0, UV, XYZ2, UV, XYZ2, nothing
+static inline u64 *bg_tile(u64 *p, u64 t0, u32 t, u32 e, u32 x0, u32 x1, u32 y0, u32 y1)
+{
+    u32 uv = (t % 32) * 128 | (t / 32) * 128 << 16;  // GS_SETREG_UV of the tile's corner
+    p[0] = t0;
+    p[1] = uv + ((e & 0x400) ? 127 : 0) + ((e & 0x800) ? 127u << 16 : 0);  // flipped: as tex_rect
+    p[2] = x0 | y0;
+    p[3] = uv + ((e & 0x400) ? 0 : 128) + ((e & 0x800) ? 0 : 128u << 16);
+    p[4] = x1 | y1;
+    p[5] = 0;
+    return p + 6;
+}
+
+static void bg_tag(u64 *tag, u64 *end)
+{
+    tag[0] = GIF_TAG((end - tag - 2) / 6, 0, 0, 0, GSKIT_GIF_FLG_REGLIST, 6);
+    tag[1] = GS_TEX0_1 | (u64)GS_UV << 4 | (u64)GS_XYZ2 << 8 | (u64)GS_UV << 12 | (u64)GS_XYZ2 << 16 | 0xFull << 20;
+}
+
+// ---- room strips: the shared world's room, for every screen ----------------------------------------------------------
+// With the world shared, every screen shows the same room from its own camera. A strip is 16 tiles of one room row as a
+// packet in room coordinates (room pixel (x, y) at vertex (ROOM_BASE + x, ROOM_BASE + y)), built the first time a screen
+// needs it in a frame; each screen splices the strips it sees, with XYOFFSET moving them to its place. A few room cells
+// are per player (overlay_ranges.h), so a strip keeps its 8 metatile numbers and is rebuilt for a screen that differs.
+// The metatiles' tile entries are the world's and don't change within a frame.
+#define ROOM_BASE 2048
+#define STRIP_QW (1 + 16 * 3)
+static struct {
+    u32 mt[4];  // the metatile numbers it was built from
+    u32 frame, blank, cbase, qwc;
+} sStrip[2][128][8];
+// 1.6 MB of plain RAM above the instances' blocks (tlb.c): too big for the program's own memory
+#define STRIP_DATA ((u64(*)[128][8][STRIP_QW * 2])0x01D80000u)
+extern u32 ps2_frame;
+
+static int draw_room(int b, u32 cbase, int tx0, int tx1, int ty0, int ty1)
+{
+#ifdef SHARED_WORLD
+    extern int ps2_shared;
+    u32 room = sRoomLayer[b];
+    int l = room == ROOM_TOP, rx0 = (sRoomX >> 3) + tx0, rx1 = (sRoomX >> 3) + tx1;
+    int ry = (sRoomY >> 3) + ty0, ry1 = (sRoomY >> 3) + ty1, c, i;
+    if (!ps2_shared || sBlend || sKx != 256 || sKy != 256)
+        return 0;
+    rx0 = rx0 < 0 ? 0 : rx0, rx1 = rx1 > 128 ? 128 : rx1;
+    ry = ry < 0 ? 0 : ry, ry1 = ry1 > 128 ? 128 : ry1;
+    if (rx0 >= rx1 || ry >= ry1)
+        return 1;
+    if (sNSplice + (ry1 - ry) * 9 > NSPLICE)
+        return 0;
+    ad(GS_XYOFFSET_1, GS_SETREG_XYOFFSET((ROOM_BASE + sRoomX - sPx - sGx) << 4, (ROOM_BASE + sRoomY - sPy - sGy) << 4));
+    for (; ry < ry1; ry++)
+        for (c = rx0 / 16; c <= (rx1 - 1) / 16; c++) {
+            const u32 *mt = (const u32 *)(room + 4 + ((ry >> 1) * 64 + c * 8) * 2);
+            u64 *data = STRIP_DATA[l][ry][c];
+            typeof(sStrip[0][0][0]) *st = &sStrip[l][ry][c];
+            if (st->frame != ps2_frame + 1 || st->blank != sBlankGen || st->cbase != cbase || st->mt[0] != mt[0] ||
+                st->mt[1] != mt[1] || st->mt[2] != mt[2] || st->mt[3] != mt[3]) {
+                const u16 *metas = (const u16 *)mt, *entries = (const u16 *)(room + 0x7004) + (ry & 1) * 2;
+                u32 y0 = (u32)(ROOM_BASE + ry * 8) << 20, y1 = y0 + (128u << 16);
+                u64 *p = data + 2;
+                for (i = 0; i < 16; i++) {
+                    u32 e = entries[metas[i >> 1] * 4 + (i & 1)], t = cbase + (e & 0x3FF);
+                    u32 x0 = (ROOM_BASE + (c * 16 + i) * 8) << 4;
+                    if (t < 2048 && !sBlank[t])
+                        p = bg_tile(p, tex0(0, e >> 12, 0), t, e, x0, x0 + 128, y0, y1);
+                }
+                bg_tag(data, p);
+                st->qwc = p == data + 2 ? 0 : (p - data) / 2;
+                st->frame = ps2_frame + 1, st->blank = sBlankGen, st->cbase = cbase;
+                for (i = 0; i < 4; i++)
+                    st->mt[i] = mt[i];
+            }
+            if (st->qwc) {
+                sSplice[sNSplice].at = sP, sSplice[sNSplice].data = data, sSplice[sNSplice].qwc = st->qwc;
+                sNSplice++;
+            }
+        }
+    ad(GS_XYOFFSET_1, GS_SETREG_XYOFFSET(sOffX, sOffY));
+    return 1;
+#else
+    return 0;
+#endif
+}
+
 // The wide view is thousands of tiles a screen, so this loop writes its packet itself (as tex_rect does for sprites):
 // positions per column and row, TEX0 per palette, UVs as additions, one tag and the packet pointer in locals. The tile
 // range already is the tiles crossing the band.
@@ -411,6 +524,8 @@ static void draw_bg(int b)
     int ty0 = (sBand[2] + (vofs & 7)) >> 3, ty1 = (sBand[3] + (vofs & 7) + 7) >> 3;
     u32 colx[130];  // the XYZ2 x of each column edge
     u64 pal[16], *tag, *p;
+    if (room && draw_room(b, cbase, tx0, tx1, ty0, ty1))
+        return;
     if (tx1 - tx0 > 129)
         tx1 = tx0 + 129;
     for (i = 0; i <= tx1 - tx0; i++)
@@ -432,7 +547,7 @@ static void draw_bg(int b)
             continue;
         }
         for (tx = tx0; tx < tx1; tx++) {
-            u32 e, t, uv, x0, x1, uv0, uv1;
+            u32 e, t;
             if (room) {
                 int rx = (sRoomX >> 3) + tx;
                 if ((u32)rx >= 128)
@@ -445,24 +560,12 @@ static void draw_bg(int b)
             t = cbase + (e & 0x3FF);
             if (t >= 2048 || sBlank[t])  // past BG VRAM: nothing on the GBA in mode 0
                 continue;
-            uv = (t % 32) * 128 | (t / 32) * 128 << 16;  // GS_SETREG_UV of the tile's corner
-            x0 = colx[tx - tx0], x1 = colx[tx - tx0 + 1];
-            // flipped: as tex_rect, the start 1/16 texel inside
-            uv0 = uv + ((e & 0x400) ? 127 : 0) + ((e & 0x800) ? 127u << 16 : 0);
-            uv1 = uv + ((e & 0x400) ? 0 : 128) + ((e & 0x800) ? 0 : 128u << 16);
-            p[0] = pal[e >> 12];
-            p[1] = uv0;
-            p[2] = x0 | y0;
-            p[3] = uv1;
-            p[4] = x1 | y1;
-            p[5] = 0;
-            p += 6;
+            p = bg_tile(p, pal[e >> 12], t, e, colx[tx - tx0], colx[tx - tx0 + 1], y0, y1);
         }
     }
     if (p == tag + 2)
         return;
-    tag[0] = GIF_TAG((p - tag - 2) / 6, 0, 0, 0, GSKIT_GIF_FLG_REGLIST, 6);
-    tag[1] = GS_TEX0_1 | (u64)GS_UV << 4 | (u64)GS_XYZ2 << 8 | (u64)GS_UV << 12 | (u64)GS_XYZ2 << 16 | 0xFull << 20;
+    bg_tag(tag, p);
     sP = p;
 }
 
@@ -612,7 +715,7 @@ void ps2_gsr_draw(u32 fb, int fbw, int x, int y, int w, int h)
     win0h_lines();
     upload();
     t0 = pcount();
-    sP = sDraw, sTag = NULL, sDropped = 0;
+    sP = sDraw, sTag = NULL, sDropped = 0, sNSplice = 0;
     sFbp = fb / 8192, sTBW = fbw;
     sPx = x, sPy = y, sKx = (w * 256 + sVW / 2) / sVW, sKy = (h * 256 + sVH / 2) / sVH;
     room_check();
@@ -680,7 +783,10 @@ void ps2_gsr_draw(u32 fb, int fbw, int x, int y, int w, int h)
     }
     ps2_gsr_prof[2] += pcount() - t0;
     t0 = pcount();
-    send(sDraw, sP);
+    if (sNSplice)
+        send_spliced(sDraw, sP);
+    else
+        send(sDraw, sP);
     ps2_gsr_prof[3] += pcount() - t0;
 }
 

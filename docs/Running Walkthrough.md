@@ -1892,3 +1892,23 @@ portals, which animate through four frames. The pink shapes where two Links stan
 
 **Left:** most of the 1.48 M upload figure is the comparison itself (192 KB read per screen, 8 screens); option 3 (shared
 room draw lists) and the game's 3.3 M. 60 fps needs the whole frame under 4.9 M.
+
+## Step 76: shared room strips (2026-12-02)
+
+Step 74's option 3, in `src/ps2/gsrender.c` (`draw_room`). With the world shared, the room layers are drawn from strips:
+16 tiles of one room row as a GS packet in room coordinates, built the first time any screen needs it in a frame. A screen
+sets XYOFFSET to its camera and splices the strips it sees into its draw list, which then goes out as a DMA source chain
+of references (nothing copied); the scissor clips the overhang. A few room cells are per player (`overlay_ranges.h`, top
+layer from 0x208EC), so a strip keeps its 8 metatile numbers and is rebuilt for a screen whose room differs. The old loop
+still draws everything else: blending, scaled screens, separate instances, BG0 and BG3.
+
+**Tried and failed:** the strips (1.6 MB) first as a static array: the program's memory then ended at 0x010E8600, past
+the ROM at 0x01000000, and the link said nothing. Caught with `nm` before running. The strips are now in plain RAM at
+0x01D80000 (`tlb.c`'s layout), and `ps2.ld` asserts `_end < 0x00F00000`.
+
+**Check:** a temporary build drew every 97th screen, read it back from the GS, drew it again without strips and compared:
+740 checks, 570 of them with strips, no pixel differed.
+
+**Result (PCSX2, 8-player stage, per frame):** rendering 5.55 M to 4.51 M EE cycles (backgrounds 2.9 M to 1.7 M), game
+3.3 M: 7.8 M, still 30 fps. 60 fps needs 4.9 M: the upload comparison (1.5 M) and the game's 3.3 M are now the largest
+parts. Not yet run on the console.

@@ -27762,3 +27762,77 @@ Both builds cycle through the same four portal frames, so it's animation and the
 
 - tool `PushNotification`: 
 
+## Claude
+
+The 8-player stage now runs at **30 fps in PCSX2, up from 15**. It's committed as `912ea50` and `make compare` is OK. I haven't tried it on the console yet.
+
+| Per frame (EE cycles) | Before | After |
+|---|---|---|
+| Rendering, all screens | 11.7 M | 5.55 M |
+| of which tile upload | 2.4 M | 1.5 M |
+| of which background draw lists | 8.2 M | 2.9 M |
+| Game logic | 3.3 M | 3.3 M |
+
+- **Tile upload:** only the rows of tiles that changed are converted and sent now.
+- **Backgrounds:** the loop now calculates positions and texture settings once per row or column instead of once per tile. A temporary check compared old and new output on 230,000 calls, including in the stage, and none differed.
+- **Picture:** screenshot bursts from the old and new builds show the same images. The portals looked different at first, but that was only their animation.
+
+**Something to check:** two of the Links show up as odd pink shapes late in the test run. The old renderer does the same, so these changes didn't cause it. It could be an animation my scripted button presses trigger, or an existing sprite or palette bug. If you've seen it on the console, tell me and I'll look into it.
+
+**Next, to get towards 60 fps** (the whole frame has to fit in 4.9 M; it's about 8.9 M now):
+1. **Shared room draw lists (option 3):** build the background once and reuse it for all 8 screens. This could save about 2 M.
+2. **Cheaper change detection:** most of the remaining 1.5 M upload cost is comparing VRAM for every screen.
+3. **Game logic:** its 3.3 M hasn't been profiled, and 60 fps isn't possible without cutting it.
+
+I'd try it on the console first with `./build-and-deploy`, then profile the game logic before starting option 3. That would show whether 60 fps is realistic or whether a solid 30 is the better target.
+
+## User
+
+Let's try shared room draw lists
+
+## Claude
+
+Before designing it, I need to know what can differ between the eight screens within one frame.
+
+- tool `Read`: /home/alex/Documents/zeldaalttp-ps2/src/ps2/shared.c
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; sed -n 240,330p src/ps2/video.c; sed -n 370,400p src/ps2/video.c; grep -n "ps2_shared_views\|ps2_video_screen\|void ps2_
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; ls src/ps2/overlay_ranges.h; cat src/ps2/overlay_ranges.h; grep -n "0201F020\|0200B320\|ROOM_" src/ps2/*.c | head; grep 
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; python3 - <<'E' p='src/ps2/gsrender.c' s=open(p).read() def rep(a,b):     global s     assert s.count(a)==1,a     s=s.re
+
+## Claude
+
+Next, a temporary check: every 97th screen draw is read back from the GS, redrawn without the strips, read back again and compared pixel by pixel.
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; grep -rn "dmaKit_send_chain\b" ~/ps2dev/gsKit/include/ | head -2 cp src/ps2/gsrender.c /tmp/claude-1000/-home-alex-Docum
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; cat src/ps2/ps2.ld; /home/alex/ps2dev/ee/bin/mips64r5900el-ps2-elf-objdump -h build/ps2/zeldaalttp.elf | head -50
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; python3 - <<'E' def edit(p,a,b):     s=open(p).read(); assert s.count(a)==1,(p,a); open(p,'w').write(s.replace(a,b)) g='
+
+- tool `Bash`: Pixel-compare strips against the direct loop in PCSX2
+
+## Claude
+
+The check run takes about nine minutes. It compares the new drawing with the old one pixel by pixel.
+
+- tool `Bash`: cat /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/tasks/bqg2dh2u2.output
+
+## Claude
+
+The strips give pixel-identical frames: 570 screen draws that used them, with no differences. Now I'm removing the check and measuring the speed.
+
+- tool `Bash`: Measure the strip renderer's speed in PCSX2
+
+## Claude
+
+The speed measurement takes another nine minutes.
+
+- tool `Bash`: cat /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/tasks/bnf3nhck0.output
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/strips.png
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad cat >> "docs/Runn
+

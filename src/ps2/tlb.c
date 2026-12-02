@@ -14,6 +14,8 @@
 //     +0x49000 (0x04001000, the I/O entry's unused second page): the PS2's own, per-player arrays moved out of the
 //     GBA's packed RAM with room for 8 players (tools/ps2/gba_syms.py MOVED); only 0x04000000-0x040003FF is I/O
 //   0x01900000 + i * 512 KB  instance i's copy of the live block while another instance runs (up to 8)
+//   0x01D00000          SHARED_CHECK's copy (shared.c)
+//   0x01D80000          the renderer's room strips, 1.6 MB (gsrender.c)
 #include <kernel.h>
 #include <delaythread.h>
 #include <string.h>

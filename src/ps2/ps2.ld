@@ -53,6 +53,7 @@ SECTIONS {
 	_end_bss = .;
 	_end = . ;
 	PROVIDE(end = .);
+	ASSERT(_end < 0x00F00000, "the program's memory reaches the stack and the GBA blocks at 0x01000000")
 
 	/* GBA ROM: the code area and two small C-data gaps from the ROM file (gbarom.S), the data objects linked */
 	.gba_code 0x08000000 : AT(0x01000000) { *gbarom.o(.gba_code) } :gbarom
