@@ -435,6 +435,11 @@ stage at 30 fps (walkthrough step 77, not yet run on the console), multitap. No 
 - devkitPro on GitHub (checked 2026-12-02): `libnx` is source only; `buildscripts` releases carry no binaries and the
   script downloads its sources from downloads.devkitpro.org. No prebuilt Linux toolchain there.
 
+**Option (d) experiment (2026-12-02): promising.** `tools/switch/` translates the matching ROM itself () and builds it
+as a 64-bit program. Of 1,439 calls recorded from mGBA (session 1), 1,409 match, 5 differ and 25 are skipped. Not yet
+tried: running the whole game (interrupts, ARM and RAM-copied code, the m4a mixer), speed, and translating a compile of
+the port's changed C instead of the original ROM.
+
 ## Open decisions
 - Decided (2026-11-16): automatic Thumb-to-C translation for the not-yet-decompiled functions, so Phase 3
   starts now; decomp replaces it function by function.

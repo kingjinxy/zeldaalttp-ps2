@@ -28010,3 +28010,153 @@ The count turned up something that could change the approach, so I'm recording b
 
 - tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad python3 - <<'E' p
 
+## Claude
+
+**devkitPro isn't available prebuilt on GitHub.** `libnx` is there as source only. The toolchain's build scripts are there too, but their releases carry no binaries, and they download sources from `downloads.devkitpro.org`. When we need the toolchain, I'll need your OK for that site, or you can install it yourself.
+
+I took "writing the PC first approach" to mean starting it, so I did step 1, counting what breaks in a 64-bit build. The results are in the planning doc, committed as `5af3751`. If you meant a written plan document instead, tell me.
+
+**What breaks if game pointers stay as 32-bit addresses in the C code (my earlier recommendation):**
+- 28 structure layout checks fail.
+- 144 conversions between pointers and integers produce warnings.
+- About 42 structure types contain pointers.
+- The game data holds about 5,800 32-bit pointers that the C code reads directly.
+
+The compiler only catches part of this. Many mistakes would build cleanly and then read the wrong data, so this would be a long job.
+
+**I found an option that may be much cheaper, and I hadn't considered it before.** The PS2 build already has a tool that turns compiled GBA code back into C. That C treats every address as a 32-bit number and reads memory only through a few macros. If the whole game ran that way, moving it to a 64-bit machine would mostly mean changing those macros.
+
+| | Convert the C code | Run translated code |
+|---|---|---|
+| Source changes | Almost every file | Mainly the memory macros and function-address lookup |
+| Switch build uses the readable decompiled C | Yes | No. It's compiled for the GBA first, then translated |
+| Your PS2 features, such as the shared world | Carry over with the C | Should carry over, since the changed C is what gets translated |
+| Main risk | Silent bugs, long effort | The translator has only handled 603 of the functions so far; speed is untested |
+
+**I recommend trying the translated route first, as a small PC experiment.** I'd translate the whole game and see how many functions fail. Then I'd compare its results with the mGBA emulator on recorded function calls, as we've done before. It needs no new tools and changes nothing in the PS2 or GBA builds. If it fails, we've lost little and can go back to converting the C.
+
+Should I run that experiment, or would you rather have the Switch version built from the decompiled C even though it's much more work?
+
+## User
+
+Let's do the experiment
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; sed -n 35,400p tools/gstate2c.py
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; sed -n 30,200p tools/tr_check.py; cat tools/tr_check.h; sed -n 60,400p tools/tr_check.c; cat include/auto.h; sed -n 90,2
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; ls -d build/* /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/*/scratchpad/*trace* 2>/dev/null | head; find . -name
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; sed -n 400,720p tools/gstate2c.py; grep -rn "tr_check\|mgba_run --trace" "docs/Running Walkthrough.md" | head -3; sed -n
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; grep -n "def raw_call_name" -A20 tools/gstate2c.py; grep -n "def jump_to\|def soff" -A8 tools/gstate2c.py; arm-none-eabi
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; sed -i 's/^main()$/if __name__ == "__main__":\n    main()/' tools/gstate2c.py; tail -3 tools/gstate2c.py; mkdir -p tools
+
+- tool `Bash`: S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; grep "into Thumb" $S/sw/report.txt | grep -o "(0.*)" | s
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad python3 - <<'E' d
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad cat recordings/se
+
+- tool `Bash`: Check trace progress and disk space
+
+## Claude
+
+The recording is still running and has captured calls for about 560 functions so far. I'll compare the results when it finishes.
+
+- tool `Bash`: cat /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/tasks/bn8gaawvi.output
+
+## Claude
+
+The result is very good: **1,340 recorded calls match mGBA exactly, 5 differ and 94 were skipped**. Now I'll find out why.
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad grep "no code at"
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; arm-none-eabi-objdump -d zeldaalttp.elf --start-address=0x0800099c --stop-address=0x080009c0 | tail -16; for a in 080097
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad arm-none-eabi-obj
+
+## Claude
+
+No response requested.
+
+## User
+
+Was this what crashed Antigravity? The OS said it killed it because it was running out of memory
+
+- tool `Bash`: Look up the out-of-memory kill and current memory use
+
+- tool `Bash`: Search the system log for the kill itself
+
+- tool `Bash`: Inspect the log and build files from that time
+
+- tool `Bash`: Find what is using memory-backed temp space
+
+## Claude
+
+**It may have contributed, but I can't show it was the main cause.** The system log does confirm the timing:
+
+- **10:52:** I started rebuilding the translated game for the Switch experiment.
+- **10:55:19:** the Linux out-of-memory killer struck Antigravity. The extension host, which I run inside, went down with it.
+- **My build:** it ran under its own 6 GB limit and peaked at **1.3 GB**, compiling four large files at once.
+- **Antigravity's group:** it peaked at **12.2 GB** (plus 2.5 GB of swap) on this 15 GB machine. That figure is the highest point over its whole 15-hour run, so the log doesn't show what it held at 10:55.
+
+So my build wasn't the biggest user, but it could well have been what tipped a nearly full machine over. Anything I started without its own limit, such as the earlier PCSX2 runs, counted toward Antigravity's total. I don't know how much of the 12.2 GB was that and how much was the IDE itself.
+
+`/tmp` also lives in memory on this machine and holds **1.7 GB**. At least 570 MB of that is from this session, and other projects' sessions account for much of the rest.
+
+**What I'd change:**
+- Compile two files at a time instead of four.
+- Put the emulator runs under their own memory limit too.
+- Keep large files, such as the mGBA recordings, on disk rather than in `/tmp`.
+- Delete this session's 168 MB conversation scratch copy and 137 MB build folder, which I can regenerate. I'd move the 269 MB of recordings to disk, since they take 24 minutes to remake.
+
+**Where the experiment stands:** the first replay gave 1,340 matching calls, 5 mismatches and 94 skipped. The crash interrupted the rerun with the fix for the skips, so I have no result for it. Nothing from the experiment is committed yet.
+
+Should I make those changes and rerun it?
+
+## User
+
+No, but let's keep the changes in mind just in case and continue
+
+## Claude
+
+Continuing without those changes. The rebuilt checker finished just before the crash, so I only need to replay the recordings, which takes very little memory.
+
+- tool `Bash`: Replay the recorded calls with the rebuilt checker
+
+## Claude
+
+The label fix helped: **1,394 calls now match, 5 differ and 40 are skipped** (was 1,340 / 5 / 94). Next, the five mismatches and the remaining skips.
+
+- tool `Bash`: Inspect the mismatches and remaining skipped jumps
+
+- tool `Bash`: Decode one mismatching recording
+
+- tool `Bash`: Read the code on the mismatching path
+
+- tool `Bash`: Compare the translated code with the ROM path
+
+- tool `Bash`: Read the direction function
+
+- tool `Bash`: Read the angle calculation
+
+## Claude
+
+I'm tracing the five mismatches: the pieces pass on their own, so I'm checking how they combine.
+
+- tool `Bash`: Check the angle code's start and translation
+
+- tool `Bash`: Step through the mismatching call in a debugger
+
+- tool `Bash`: Show registers at each step of the angle calculation
+
+- tool `Bash`: Rebuild with pointer targets and replay
+
+## Claude
+
+Now **1,409 calls match, 5 differ (the BIOS reads) and 25 are skipped**. I'll write up the experiment and commit it.
+
+- tool `Bash`: Document the experiment and commit it
+

@@ -1931,3 +1931,20 @@ Not yet run on the console.
 
 The user moved on to the Switch port. Measured what a 64-bit build breaks (host GCC, syntax only) and checked GitHub for
 devkitPro: results and a second approach (run translated code) in the planning doc's Switch section. Nothing built yet.
+
+## Step 79: translating the whole ROM for a 64-bit host (2026-12-02)
+
+`tools/switch/check.sh OUTDIR TRACE.gz...`: `rom2c.py` feeds `gstate2c.py`'s decoder the matching ROM's bytes and the
+ELF's function list (no relocations: every address is a number); `rt.h`/`rt.c` map memory through `tr_check.c`'s model.
+Result: ; 64-bit build links. Traces: `mgba_run --players 2 --start recordings/session1 ... --trace` (44,522
+frames, 24 minutes, 269 MB; copy the folder first).
+
+Replay of 1,439 calls: first 1,340 ok, 5 differ, 94 skipped. **Fixes:** `gstate2c`'s "jumps into Thumb code in RAM" check
+rejected 373 functions that only name odd RAM data addresses (off for this translator); entry points at the ELF's labels,
+then at every code address a ROM word names. Now 1,409 ok, 5 differ, 25 skipped. The 5: the game computes an angle to a
+null object, reading address 0 (BIOS open bus on hardware, zeros in the checker). Skipped: 14 need SWI 0x0F
+(ObjAffineSet) in the checker, 6 call code copied to IWRAM, 5 jump to 0x081339C8 or 0x08137B00 (not looked at).
+
+**Memory:** during the first label rebuild the OS out-of-memory killer took down the IDE. That build peaked at 1.3 GB under
+its own limit; the IDE's group had peaked at 12.2 GB. If it recurs: fewer parallel compiles, emulator runs under their own
+limit, big files off the memory-backed /tmp.

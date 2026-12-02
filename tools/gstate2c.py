@@ -140,6 +140,7 @@ def decode(data, o, relocs):
 
 
 LOCAL = {}  # symbol name -> offset in this object's .text
+RAM_CODE_CHECK = True  # tools/switch/rom2c.py: False (every jump into RAM goes through its gstate_run)
 
 
 def reloc_branch(d, o, field, relocs):
@@ -470,7 +471,7 @@ def flow(data, relocs, start, end, work, ins, targets, entries, ext, rets):
 
 def finish(data, relocs, start, end, name, gsnames, decls, swis, tag, ins, targets, entries, ext, rets):
     for o, d in ins.items():  # jumps into code copied to RAM (the m4a mixer) carry all registers: stay native
-        if d["k"] == "ldr_pc":
+        if RAM_CODE_CHECK and d["k"] == "ldr_pc":
             v = w(data, ((o + 4) & ~3) + d["imm"])
             if 0x02000000 <= v < 0x02040000 or 0x03000000 <= v < 0x03008000:
                 if v & 1 or (v & 3) == 0 and 0x03000000 <= v and any(x["k"] == "hi" and x["op"] == "bx" for x in ins.values()):
@@ -761,4 +762,5 @@ def jump_to(t, start, end, B):
     return "{ GSTATE_STORE(); gstate_run(%s %s); return; }" % (B, soff(t - start))
 
 
-main()
+if __name__ == "__main__":
+    main()
