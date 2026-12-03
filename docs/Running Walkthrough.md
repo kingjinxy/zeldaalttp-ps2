@@ -2024,3 +2024,15 @@ two controllers (ZR: controller 1 drives player 2), saves and a log in `sdmc:/sw
 **Tried:** libnx's 64-bit types are `long`, `auto.h`'s `long long` (renamed around `<switch.h>`).
 **State:** it compiles and links; **not run on anything yet** (no emulator on the VM). The PC host after the change
 matches mGBA in the 8 frames compared (2 players, frames 1000-10000).
+
+## Step 85: the Switch build runs in Eden (2026-12-02)
+
+Eden 0.2.1, offscreen, with a private copy of its config. No decryption keys are needed for the `.nro` (answer No to the
+prompt). **Tried:** Vulkan fails on the VM; OpenGL on the invisible display is `softpipe` or refuses; the **null renderer**
+runs the program but shows nothing, so a temporary build wrote the framebuffer to `sdmc` files. **Result:** both players at
+file select, side by side; 58-60 frames a second logged in Eden, drawing about 2 ms and game 0.5 ms a frame (emulator on a
+PC: says nothing about the console). Saves written. No input was given, so nothing past file select ran.
+
+**Two mistakes of the test setup:** the copied `qt-config.ini` holds absolute `sdmc_directory`/`nand_directory` paths, so
+the first runs wrote into the user's real Eden folders (set all `*_directory` keys in the copy); and killing the AppImage
+launcher left Eden running, seven copies and about 9 GB (start it with `setsid` and kill the process group).

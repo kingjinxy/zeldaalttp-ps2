@@ -28650,3 +28650,102 @@ The PC host still matches mGBA in all eight frames compared. Now I'll put the RO
 
 - tool `Bash`: Copy the ROM image, document and commit
 
+## Claude
+
+**The two-player Switch build compiles, but it hasn't been run.** There's no Switch emulator on this machine, so expect problems on first launch. It's committed as `fc7e747` (`make compare` is OK), and the PC version still matches mGBA after the changes.
+
+**To try it on a Switch with custom firmware**, copy both files from [build/switch/](build/switch/) to this folder on the SD card:
+
+```
+sdmc:/switch/fourswords/fourswords.nro
+sdmc:/switch/fourswords/port.gba
+```
+
+Then launch it from the Homebrew Menu. Both files come from your own ROM (`port.gba` is the modified ROM, and the program contains its translated code), so they're ignored by git and shouldn't be shared.
+
+**What to expect:**
+- **Screen:** two players side by side at twice the GBA's size, with no sound.
+- **Controllers:** the first two controllers are players 1 and 2. Holding ZR on controller 1 makes it control player 2 instead, so you can get both through the menus alone.
+- **Saves and quitting:** saves are written to the same folder. Quit with the HOME button.
+- **Scope:** this is the normal two-player linked game. The eight-player shared world and 3×3 grid aren't in it yet.
+
+**If something goes wrong**, send me `log.txt` from that folder. It records errors, and every 10 seconds the frame rate and the time spent on the game and on drawing. Those timings are the main thing I want from this run. A crash may show Atmosphère's error screen, and the log should still say why.
+
+Do you have a Switch with custom firmware, or will you test in an emulator? In an emulator, the speed figures won't tell us much about the real hardware.
+
+## User
+
+I do have Eden installed. I don't think I should need decryption keys because it's my homebrew, but let's test
+
+- tool `Bash`: Locate Eden and its folders
+
+## Claude
+
+Eden is installed as an AppImage. I'll test in a private copy of its settings on an invisible display, so your Eden setup isn't touched and no window appears.
+
+- tool `Bash`: Run the Switch build in Eden offscreen
+
+- tool `Bash`: Read Eden's log and check the screenshot
+
+## Claude
+
+Eden printed "Derivation Components Missing", which looks like its missing-keys notice, possibly as a dialog. I need to see the screen, so I'll take screenshots another way.
+
+- tool `Bash`: Rerun and capture the screen and window titles
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/eden/shot.png
+
+## Claude
+
+It's just two startup prompts: one about update checks and one saying decryption keys are missing. In the private copy, I'll answer "No" to both and see whether homebrew runs without keys.
+
+- tool `Bash`: Dismiss the prompts and run the homebrew
+
+## Claude
+
+Keys aren't the problem: Eden got as far as starting the graphics system. That failed on Vulkan, which this VM doesn't provide. I'll switch the private copy to the OpenGL renderer.
+
+- tool `Bash`: Rerun with the OpenGL renderer
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/eden/s2.png
+
+- tool `Bash`: Read the end of Eden's log
+
+- tool `Bash`: Try a better software driver, then the null renderer
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/eden/s2.png
+
+- tool `Bash`: Check what happened with the null renderer
+
+- tool `Bash`: Check which SD card folder Eden used
+
+- tool `Bash`: Use private folders, remove my leftovers, rerun
+
+- tool `Bash`: Capture the screen from a temporary build
+
+## Claude
+
+The log has odd padding and frame numbers too high for a 75-second run. That suggests an Eden from an earlier test is still running. Checking:
+
+- tool `Bash`: List leftover emulator processes
+
+- tool `Bash`: Stop the leftover emulator processes from my tests
+
+## Claude
+
+They're all stopped, which freed about 9 GB. I'll also stop the leftover AppImage mount, fix the script so it kills the whole process group, and rerun cleanly.
+
+- tool `Bash`: Rerun cleanly with the fixed script
+
+- tool `Bash`: See what is still running
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/eden/screens.png
+
+## Claude
+
+The picture is right: both players side by side at the file select screen. I'll record the result.
+
+- tool `Bash`: Document the Eden test and commit
+
+- tool `SendUserFile`: 
+
