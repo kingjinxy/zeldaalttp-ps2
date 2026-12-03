@@ -646,6 +646,9 @@ static void draw(int i)  // the running memory is player i's: its screen, its ke
     double t = now();
     render();
     sRenderTime += now() - t;
+#ifdef __SWITCH__
+    nx_keep(i);
+#endif
     if (wanted(sFrame + 1))
         sFrame++, shot(i), sFrame--;
     while (own->in < own->nIn && own->inFrame[own->in] <= sFrame + 1)
@@ -660,7 +663,9 @@ static void run(void)  // main.c's loop
         if (sShared) {  // the world's frame in player 1's coroutine, then a view pass for each other player
             G = &sGba[0];
             sNDrawn = 0;
+            double t = now();
             co_run(0);
+            sGameTime += now() - t;
             draw(0);
             if (!in_stage()) {
                 sShared = 0;
@@ -670,8 +675,10 @@ static void run(void)  // main.c's loop
                 gCpu.r[13] -= 64;
                 sInView = 1;
                 for (i = 1; i < sPlayers; i++) {
+                    t = now();
                     overlay_swap(i, 0);
                     view_pass();
+                    sGameTime += now() - t;
                     draw(i);
                 }
                 overlay_swap(0, 0);
@@ -845,7 +852,7 @@ int main(int argc, char **argv)
     int i, p;
 #ifdef __SWITCH__
     (void)argc, (void)argv, (void)f, (void)i;
-    sPlayers = 2, sFrames = 0xFFFFFFFFu;
+    sFrames = 0xFFFFFFFFu;
     if (!nx_start())
         return 0;
 #else

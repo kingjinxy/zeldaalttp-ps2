@@ -28779,3 +28779,55 @@ Adding ZL: while it's held, controller 1 drives both players at once.
 
 - tool `Bash`: Add ZL, rebuild, document and commit
 
+## Claude
+
+That's good news from real hardware. **Holding ZL now makes controller 1 drive both players at once**, committed as `89fe293`.
+
+| Hold | Controller 1 drives |
+|---|---|
+| Nothing | Player 1 |
+| ZR | Player 2 |
+| ZL | Both |
+
+To update, replace only `fourswords.nro` on the SD card with the one in [build/switch/](build/switch/). `port.gba` and your saves stay as they are. I built it but haven't run this version.
+
+Both Links get exactly the same input with ZL, so they move in step but keep their spacing. Line them up with ZR or on their own first, then hold ZL to push or pull together.
+
+If you can, send me `log.txt` from the SD card. It has the time spent drawing and on the game from the real console, which shows how much room there is for eight players and a wider view.
+
+## User
+
+I would like there to be a debug text menu before the game properly starts to choose how many players there will be. Later this placeholder will be replaced by the Switch's native OS functionality
+
+## Claude
+
+The menu needs a decision about what each player count means. I'll follow your PS2 design for every count from 2 to 8: **one shared world**, where player 1 drives the menus and each player gets their own view in a stage. Your hardware test used two separately linked games, and shared mode has only been tried with 8, so first I'll check smaller counts on the PC.
+
+- tool `Bash`: Try the shared world with different player counts
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/counts.png
+
+## Claude
+
+Every count from 2 to 8 reaches the shared stage on the PC, and the stage adapts to it. Now the menu, plus a screen layout for each count.
+
+- tool `Bash`: Add the menu and layouts, then rebuild
+
+- tool `Bash`: Run eight players in Eden with a temporary build
+
+## Claude
+
+The Eden test takes about six minutes. I'll report once it finishes.
+
+- tool `Bash`: Read the Eden run's output
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/eden/menu_screens.png
+
+## Claude
+
+Eight players reach the shared stage in Eden and the 3×3 layout is right. Before the stage, player 1's screen is shown large. I'll document and commit.
+
+- tool `Bash`: Document and commit the menu
+
+- tool `PushNotification`: 
+

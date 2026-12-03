@@ -2042,3 +2042,15 @@ launcher left Eden running, seven copies and about 9 GB (start it with `setsid` 
 User's report from the console: the two-player build seems locked at 60 frames a second; a few stages all seemed to work
 without obvious bugs, but obstacles needing both Links at once stopped one person's progress. Added at the user's
 proposal: holding ZL makes controller 1 drive both players (ZR: player 2 only, as before).
+
+## Step 87: Switch debug menu for the player count (2026-12-02)
+
+Asked for by the user, a placeholder for the Switch's own controller screen: a text menu at start (`tools/switch/nx.h`,
+2-8). Every count runs the shared world, as the PS2 build: player 1 works the menus (shown large), each player gets a view
+in a stage (2: side by side; 3-4: 2x2; 5-8: 3x3 with the centre empty, 1.5x). This replaces the two separately linked
+games of steps 84-86; only player 1's save is written now.
+
+**Checks:** on the PC, 2, 3, 4, 5 and 8 players reach the shared stage (the stage adapts). In Eden, a temporary build that
+picked 8 and replayed the input script: the shared stage and the 3x3 layout are right; 52-59 frames a second logged,
+drawing 6.4 ms and game 2.1 ms a frame (emulator). The menu itself was not exercised (no button input there). Not run on
+the console.

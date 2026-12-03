@@ -1,17 +1,21 @@
-// The Switch's side of boot.c (devkitA64 + libnx; included by boot.c): two linked players side by side, controllers,
-// saves and a log under sdmc:/switch/fourswords/. The ROM image there is portrom.py's port.gba, the user's own.
-// Controllers 1 and 2 are players 1 and 2. For one person: holding ZR makes controller 1 drive player 2 instead, and
-// holding ZL makes it drive both at once (obstacles that need two Links). Quit with the HOME button.
+// The Switch's side of boot.c (devkitA64 + libnx; included by boot.c): a start menu for the player count (2-8; shared
+// world, as the PS2 build: player 1 works the menus, each player has a view in a stage), controllers, saves and a log
+// under sdmc:/switch/fourswords/. The ROM image there is portrom.py's port.gba, the user's own.
+// Controller n is player n. For one person: holding ZR makes controller 1 drive player 2 instead, and holding ZL makes
+// it drive every player at once (obstacles that need two Links). Quit with the HOME button.
 #include <sys/stat.h>
 
 #pragma push_macro("eeprom")  // boot.c's shorthand for the running player's; here it's each player's member
 #undef eeprom
 #define DIR_ "sdmc:/switch/fourswords/"
 
-static Thread sThreads[2];
-static Semaphore sGo[2], sDone;
+static Thread sThreads[8];
+static Semaphore sGo[8], sDone;
 static Framebuffer sFb;
-static PadState sPads[2];
+static PadState sPads[8];
+static color_t sShown[8][256 * 160];  // each player's picture (in a stage one renderer draws them all in turn)
+
+static void nx_keep(int i) { memcpy(sShown[i], G->pixels, sizeof sShown[i]); }
 
 // ---- the games' coroutines: a thread each, only one of them (or the main thread) running at a time ----
 static void game(void);
@@ -88,12 +92,24 @@ static u16 keys(u64 b)
            (b & HidNpadButton_L ? 512 : 0);
 }
 
-static void nx_frame(void)  // after each frame: both screens at 2x side by side, then the keys for the next one
+static void put(u32 *out, u32 stride, int i, int atX, int atY, int w, int h)  // player i's picture scaled to w x h
+{
+    int x, y;
+    for (y = 0; y < h; y++) {
+        const color_t *from = sShown[i] + y * 160 / h * 256;
+        u32 *to = out + (atY + y) * stride + atX;
+        for (x = 0; x < w; x++)
+            to[x] = from[x * 240 / w] | 0xFF000000u;
+    }
+}
+
+static void nx_frame(void)  // after each frame: the screens, then the keys for the next one
 {
     static u64 tick;
     static double game0, draw0;
-    u32 stride, *out, x, y, i;
-    u64 b0, b1;
+    u32 stride, *out;
+    int i;
+    u64 b0;
     if (!appletMainLoop()) {
         saves(0);
         framebufferClose(&sFb);
@@ -102,19 +118,28 @@ static void nx_frame(void)  // after each frame: both screens at 2x side by side
     out = framebufferBegin(&sFb, &stride);  // waits for the display: 60 frames a second at most
     stride /= 4;
     memset(out, 0, stride * 4 * 720);
-    for (i = 0; i < 2; i++) {
-        u32 *at = out + 200 * stride + 80 + i * 640;
-        for (y = 0; y < 320; y++)
-            for (x = 0; x < 480; x++)
-                at[y * stride + x] = sGba[i].pixels[(y / 2) * 256 + x / 2] | 0xFF000000u;
-    }
+    if (!sShared)  // outside a stage only player 1's game runs
+        put(out, stride, 0, 160, 40, 960, 640);
+    else if (sPlayers == 2)
+        for (i = 0; i < 2; i++)
+            put(out, stride, i, 80 + i * 640, 200, 480, 320);
+    else if (sPlayers <= 4)  // 2x2
+        for (i = 0; i < sPlayers; i++)
+            put(out, stride, i, 80 + i % 2 * 640, 20 + i / 2 * 360, 480, 320);
+    else  // 3x3 around an empty centre, 1.5x
+        for (i = 0; i < sPlayers; i++) {
+            int c = i < 4 ? i : i + 1;
+            put(out, stride, i, 33 + c % 3 * 427, c / 3 * 240, 360, 240);
+        }
     framebufferEnd(&sFb);
-    padUpdate(&sPads[0]);
-    padUpdate(&sPads[1]);
-    b0 = padGetButtons(&sPads[0]), b1 = padGetButtons(&sPads[1]);
-    // ZL: controller 1 drives both; ZR alone: player 2 only
+    for (i = 0; i < sPlayers; i++)
+        padUpdate(&sPads[i]);
+    b0 = padGetButtons(&sPads[0]);
+    // ZL: controller 1 drives all; ZR alone: player 2 only
     sGba[0].held = (b0 & (HidNpadButton_ZL | HidNpadButton_ZR)) == HidNpadButton_ZR ? 0 : keys(b0);
-    sGba[1].held = keys(b1) | (b0 & (HidNpadButton_ZL | HidNpadButton_ZR) ? keys(b0) : 0);
+    for (i = 1; i < sPlayers; i++)
+        sGba[i].held = keys(padGetButtons(&sPads[i])) |
+                       (b0 & HidNpadButton_ZL || (i == 1 && b0 & HidNpadButton_ZR) ? keys(b0) : 0);
     saves(0);
     if (sFrame % 600 == 599) {  // the frame cost, without the wait for the display
         double all = now() - sStart, drawn = sRenderTime;
@@ -128,6 +153,34 @@ static void nx_frame(void)  // after each frame: both screens at 2x side by side
     }
 }
 
+// shortcut: a text menu; later the Switch's controller applet (hidLaShowControllerSupport) chooses the players
+static int menu(void)  // the player count, 0: quit
+{
+    PadState pad;
+    int n = 2;
+    consoleInit(NULL);
+    padInitializeDefault(&pad);
+    while (appletMainLoop()) {
+        u64 down;
+        padUpdate(&pad);
+        down = padGetButtonsDown(&pad);
+        if (down & (HidNpadButton_AnyUp | HidNpadButton_AnyRight))
+            n = n == 8 ? 2 : n + 1;
+        if (down & (HidNpadButton_AnyDown | HidNpadButton_AnyLeft))
+            n = n == 2 ? 8 : n - 1;
+        if (down & (HidNpadButton_A | HidNpadButton_Plus))
+            break;
+        printf("\x1b[2J\x1b[3;3HFour Swords port - debug menu\x1b[6;3HPlayers: < %d >"
+               "\x1b[9;3HD-pad: change    A: start"
+               "\x1b[11;3HOne controller: hold ZR to drive player 2, ZL to drive everyone.", n);
+        consoleUpdate(NULL);
+    }
+    if (!appletMainLoop())
+        n = 0;
+    consoleExit(NULL);
+    return n;
+}
+
 static int nx_start(void)  // the folder, log, ROM, screen and controllers; 0: no ROM
 {
     FILE *f;
@@ -139,9 +192,17 @@ static int nx_start(void)  // the folder, log, ROM, screen and controllers; 0: n
         return 0;
     }
     fclose(f);
-    padConfigureInput(2, HidNpadStyleSet_NpadStandard);
-    padInitialize(&sPads[0], HidNpadIdType_No1, HidNpadIdType_Handheld);
-    padInitialize(&sPads[1], HidNpadIdType_No2);
+    {
+        int i;
+        padConfigureInput(8, HidNpadStyleSet_NpadStandard);
+        if (!(sPlayers = menu()))
+            return 0;
+        sOneWorld = 1;
+        fprintf(stderr, "%d players\n", sPlayers);
+        padInitialize(&sPads[0], HidNpadIdType_No1, HidNpadIdType_Handheld);
+        for (i = 1; i < 8; i++)
+            padInitialize(&sPads[i], (HidNpadIdType)(HidNpadIdType_No1 + i));
+    }
     framebufferCreate(&sFb, nwindowGetDefault(), 1280, 720, PIXEL_FORMAT_RGBA_8888, 2);
     framebufferMakeLinear(&sFb);
     semaphoreInit(&sDone, 0);
