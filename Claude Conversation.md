@@ -29636,3 +29636,131 @@ The player is running and playing notes during song 422. I'll compare its loudne
 
 - tool `PushNotification`: 
 
+## Claude
+
+**The DSi music is now a third sound option in the port.** It's committed as `188ee93` (`make compare` OK), and I've sent you the nine songs played this way (`songs_dsi_port.wav`).
+
+**To try it on the Switch:**
+1. Copy the new `fourswords.nro` from [build/switch/](build/switch/) to `sdmc:/switch/fourswords/`.
+2. Copy your own `reference/dsi/fsae.app` into the same folder.
+3. Press X in the start menu, or during play, to cycle GBA → high quality → DSi music.
+
+If you switch during play, the DSi version of the current song starts from the beginning. Sound effects stay the GBA's, mixed in high quality.
+
+**How it works:** the game still plays its music as usual, and the port watches which song it's playing. It then plays the DSi version of that song and silences the GBA's music channels.
+
+**Checked on the PC:** the nine songs match my prototype closely (0.87–0.99), and two- and eight-player runs complete with it on.
+
+**Not verified:**
+- **Pause, fade-out and tempo changes:** the port follows them in code, but my test runs never triggered any. Please pause the game and leave a stage while listening.
+- **Accuracy:** I haven't compared it with a real DSi or an emulator, and vibrato strength is my estimate.
+- **Songs 421 and 422:** the DSi file lists them at zero volume, so its game must turn them up at some point. I play them at a normal volume throughout, which may not be what you'd hear on a DSi.
+- **Volume balance:** music against effects varies by song, from 0.8× to 1.55× the GBA's level.
+- **On Switch hardware:** this build hasn't run there or in Eden.
+
+Please send `log.txt` afterwards. It shows whether the DSi file loaded, any audio queue problems, and the frame rate.
+
+## User
+
+Is the Switch port doing all of its rendering in software on the CPU?
+
+## Claude
+
+**Yes.** All the pixel work is done on the processor.
+
+| Step | Where it runs |
+|---|---|
+| Drawing each player's 240×160 picture (mGBA's software renderer) | CPU, main core, one player after another |
+| Scaling the pictures into the grid | CPU, second core |
+| Converting the finished frame into the display's memory layout (`libnx`) | CPU, second core |
+| Putting that frame on the screen | The console's display system |
+
+The graphics chip draws nothing for us.
+
+**What it costs:** your earlier log with eight players showed 6.4 ms per frame for drawing, of the 16.7 ms available at 60 fps. Game logic took 2.9 ms. I moved scaling and conversion to the second core because I suspected they caused the 45 fps, but I haven't had a console log since to confirm it.
+
+**This differs from the PS2 port,** where the graphics chip does the tile drawing.
+
+**Options if we need more speed, roughly smallest change first:**
+1. **Draw players in parallel:** spread the eight pictures across the available cores. This is simple in principle, since each picture is independent, though in the shared world each view's graphics data would need to be copied out first.
+2. **Scale on the graphics chip:** upload the small pictures as textures and let it place and filter them. This removes most of the second core's work and makes better scaling filters cheap.
+3. **Draw the tiles and sprites on the graphics chip:** the biggest change, essentially a new renderer like the PS2 one. It would help the planned wider view and higher resolutions.
+
+I wouldn't start any of these until a console log shows we need it. If the new build holds 60 fps with eight players, option 2 would be worth doing mainly for the scaling quality, and option 3 can wait for the wide view.
+
+## User
+
+Is there anything else we can implement right now? I can't test on Switch at the moment
+
+## Claude
+
+Yes, quite a lot can be built and checked on this PC. In the order I'd suggest:
+
+1. **Other players' sound effects.** This is the unfinished half of your sound design: right now you only hear player 1's game. First I'd need to find which effects only another player's GBA would trigger. It's testable with recordings.
+
+2. **Wide view for the Switch.** The Switch currently shows each player's plain GBA screen, while your PS2 build shows more of the room in each grid cell. mGBA's renderer can draw wider, but filling in the room beyond the GBA's screen needs new code. We can compare it against the PS2's output.
+
+3. **Links 5–8 with their own sprites and colours.** This was already on the PS2 list and would benefit both ports. It's game-side work, checked with screenshots.
+
+4. **Tests for the DSi music following.** Pause, fade-out and tempo changes have never been triggered in a test. I can script them and fix whatever breaks, so your next Switch session isn't spent finding those bugs. This is the smallest job here.
+
+5. **Eight players actually moving.** My test script barely moves player 1 and gives the others nothing. Scripted movement, combat and room changes for all eight could uncover shared-world bugs. I'd rate this the biggest unknown in what we've built.
+
+I'd leave graphics speed-ups until you can send a console log. We don't yet know whether they're needed.
+
+**My pick is 5, then 4.** Both test what you already have, so your next time on the Switch is more likely to be spent playing than hitting crashes. If you'd rather have something new to see or hear, take 2 or 1. Which would you like?
+
+## User
+
+Let's go with 5. One big thing I noticed when testing with 8 players was that in some maps, players beyond 4 spawn in inaccessible locations. This has to be part of our wider work to make the maps work with more than 4 players
+
+## Claude
+
+I'll record your spawn point as part of the wider more-than-4-players work, then build the movement test. After the shared world starts, a seeded random driver takes over all eight controllers: walking, sword and item buttons, no pausing. It runs either with everyone independent or with everyone together. It also tracks where each Link has been, so one that's walled in will show up as never moving.
+
+- tool `Bash`: Add the movement driver and run eight players
+
+- tool `Bash`: Assemble the screenshots
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/mash/g20000.png
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/mash/g59990.png
+
+- tool `Bash`: Log each Link and read the spawn code
+
+- tool `Bash`: Confirm the entity layout and the spawn code
+
+- tool `Bash`: Fix the spawn read and rerun with key logging
+
+- tool `Bash`: Find where player key tables are filled
+
+- tool `Bash`: Feed players 5-8's keys and rerun
+
+## Claude
+
+**All eight Links now move**, and each roams the same area as players 1–4. I'll check the screens.
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/mash/g30000.png
+
+- tool `Bash`: Stress test seeds and counts; check the PS2 build
+
+## Claude
+
+So far no crashes. One run (eight players moving together) logged reads from an invalid address, `0xffffffe0`, called from `0x08060a49`. I'll look into that while the remaining runs finish.
+
+- tool `Bash`: Find the code doing the invalid read
+
+- tool `ReadNotifications`: 
+
+## Claude
+
+I'll report the rest of the stress runs when they finish, then rebuild the Switch version and commit.
+
+- tool `Bash`: Read the remaining stress results
+
+## Claude
+
+All eight runs of 120,000 frames finished with no crashes and every Link moving, and the PS2 build compiles. I'll rebuild the Switch version, document and commit.
+
+- tool `Bash`: Rebuild, document and commit
+

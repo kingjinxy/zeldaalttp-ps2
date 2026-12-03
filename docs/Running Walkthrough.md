@@ -2170,3 +2170,23 @@ quietest fading note reused); songs 421 and 422 have volume 0 in the DSi's table
 raises them; when it does isn't known).
 **Not done:** the game's per-track changes to a song; vibrato's depth is estimated; pause, fade and tempo following are
 untested (the runs didn't trigger them); no DSi emulator comparison; not run on a Switch or Eden with `fsae.app`.
+
+## Step 97: eight Links moving: a random-input test; two bugs of the more-than-4 work (2026-12-03)
+
+User: in some maps players 5-8 spawn where they can't get out; part of making maps work with more than 4 players.
+`boot --mash SEED [--together 1]`: in the shared world every player gets random keys (no Start/Select), and each Link's
+reach is reported at the end.
+
+**Found and fixed:**
+- Players 5-8 were placed from the wrong fields: `try_enter` read `Entity` +0x2E and +0x32 as x and y; the pixel x and y
+  are at +0x32 and +0x36. Player 5 was created at (24, 488) instead of (504, 824). Fixed in `src/ps2/shared.c` and
+  `tools/switch/shared.h` (PS2 compiles; not run).
+- Players 5-8 got no input at all, on either port (the game's link carries four players' keys; "the link exchange to 8"
+  was still open). Switch host: their held and newly pressed keys go straight into the game's tables (moved to
+  0x04001580/0x04001590) before the world's frame. **The PS2 port still lacks this.** The player menu and ZL help text
+  had implied controllers 5-8 worked.
+**Check:** 8 players (six seeds, one a repeat of the first run), 5, 3 and 2, 120,000 frames each (first stage): no crash,
+hang or leaving the stage; every Link moved. One seed logged reads of 0xFFFFFFE0 from `sub_080608F8` (it can delete its
+object and go on using it; probably the original's own, not checked on mGBA).
+**Left:** whether tile-right-of-player-(n-4) is inside a wall in other maps (only the first stage was reachable); keys
+for 5-8 arrive without the link's delay; their sprites and colours are still wrong; items, damage, room changes untested.

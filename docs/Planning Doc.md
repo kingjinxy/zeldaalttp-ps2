@@ -447,6 +447,10 @@ then devkitPro.
 The shared world with 8 players runs in the PC host (step 83); the `.nro` runs on the console (steps 86-88): 2 players 60 fps, 8 players 45 fps
 before step 88's change.
 
+Maps with more than 4 players (user, 2026-12-03): players 5-8 spawn in inaccessible places in some maps. Start tiles
+come in fours from the room data; players 5-8 are put a tile right of player n-4 (walkthrough step 97). Their keys reach
+the game on the Switch host only; the PS2 port needs the same.
+
 ## Open decisions
 - Decided (2026-11-16): automatic Thumb-to-C translation for the not-yet-decompiled functions, so Phase 3
   starts now; decomp replaces it function by function.

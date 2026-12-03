@@ -351,7 +351,7 @@ int ps2_shared_try_enter(int instances, void (*select)(int inst))
                 continue;
             memcpy(rec, src, 0x90);  // player (n - 4)'s record as set up by the stage start (Step 68)
             *(u32 *)(rec + 0x2C) = 0;  // its second entity pointer
-            sub_08012824(i, (*(u16 *)(l + 0x2E) >> 4) + 1, *(u16 *)(l + 0x32) >> 4);  // sets rec + 0x28
+            sub_08012824(i, (*(u16 *)(l + 0x32) >> 4) + 1, *(u16 *)(l + 0x36) >> 4);  // sets rec + 0x28 (x, y pixels)
         }
         memcpy((void *)0x0203C000, cpu, sizeof(cpu));
     }

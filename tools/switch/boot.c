@@ -658,6 +658,54 @@ static void game(void)  // a coroutine per player
         call(0x0800B085, 0, 0);
 }
 
+// --mash SEED [--together 1]: a test driver. In the shared world every player gets random keys (a direction held for a
+// while, A, B, R now and then; no Start or Select), each its own or all the same; every Link's reach is tracked.
+static u32 sMash, sTogether, sRand[8], sMashKeys[8], sMashLeft[8];
+static struct { int x0, y0, x1, y1, seen; } sReach[8];
+
+static u16 mash(int i)
+{
+    int who = sTogether ? 0 : i;
+    static u32 frame[8];
+    if (i == who && (frame[who] != sFrame || !sFrame)) {
+        frame[who] = sFrame;
+        if (!sMashLeft[who]--) {
+            static const u16 dirs[9] = { 0, 16, 32, 64, 128, 16 | 64, 16 | 128, 32 | 64, 32 | 128 };
+            u32 r;
+            sRand[who] = (sRand[who] ? sRand[who] : sMash * 2654435761u + who + 1) * 1103515245u + 12345;
+            r = sRand[who] >> 8;
+            sMashKeys[who] = dirs[r % 9] | ((r >> 4 & 7) == 0 ? 1 : 0) | ((r >> 7 & 7) == 0 ? 2 : 0) |
+                             ((r >> 10 & 15) == 0 ? 256 : 0);
+            sMashLeft[who] = 8 + (r >> 14) % 50;
+        }
+    }
+    return sMashKeys[who];
+}
+
+static void reach(void)
+{
+    int i;
+    for (i = 0; i < sPlayers; i++) {
+        u32 link = R32(0x04001000 + i * 0x90 + 0x28);
+        int x, y;
+        if (!link)
+            continue;
+        x = (short)R16(link + 0x32), y = (short)R16(link + 0x36);
+        if (!sReach[i].seen++)
+            sReach[i].x0 = sReach[i].x1 = x, sReach[i].y0 = sReach[i].y1 = y;
+        sReach[i].x0 = x < sReach[i].x0 ? x : sReach[i].x0, sReach[i].x1 = x > sReach[i].x1 ? x : sReach[i].x1;
+        sReach[i].y0 = y < sReach[i].y0 ? y : sReach[i].y0, sReach[i].y1 = y > sReach[i].y1 ? y : sReach[i].y1;
+    }
+}
+
+static void reach_report(void)
+{
+    int i;
+    for (i = 0; i < sPlayers; i++)
+        printf("  player %d: x %d..%d y %d..%d%s\n", i + 1, sReach[i].x0, sReach[i].x1, sReach[i].y0, sReach[i].y1,
+               !sReach[i].seen ? " (no Link)" : sReach[i].x1 - sReach[i].x0 + sReach[i].y1 - sReach[i].y0 < 24 ? "  <- barely moved" : "");
+}
+
 static void draw(int i)  // the running memory is player i's: its screen, its keys for the next frame
 {
     struct Gba *own = &sGba[i];
@@ -671,7 +719,26 @@ static void draw(int i)  // the running memory is player i's: its screen, its ke
         sFrame++, shot(i), sFrame--;
     while (own->in < own->nIn && own->inFrame[own->in] <= sFrame + 1)
         own->held = own->inKeys[own->in++];
+    if (sMash && sShared)
+        own->held = mash(i);
     IO16(0x130) = 0x3FF & ~own->held;
+}
+
+// The game's link carries four players' keys. Players 5-8's go straight into its tables of keys held and newly pressed
+// (gUnknown_03000940 and gUnknown_03005E10, moved to 0x04001580 and 0x04001590 with room for 8), which nothing else
+// writes for them, before the world's frame. A script, the test driver or the controllers set sGba[i].held.
+static void extra_keys(void)
+{
+    static u16 last[8];
+    int i;
+    for (i = 4; i < sPlayers; i++) {
+        u16 v = sGba[i].held;
+        if (sMash)
+            v = sGba[i].held = mash(i);
+        *(u16 *)(sGba[0].moved + 0x580 + 2 * i) = v;
+        *(u16 *)(sGba[0].moved + 0x590 + 2 * i) = v & ~last[i];
+        last[i] = v;
+    }
 }
 
 static void run(void)  // main.c's loop
@@ -681,6 +748,7 @@ static void run(void)  // main.c's loop
         if (sShared) {  // the world's frame in player 1's coroutine, then a view pass for each other player
             G = &sGba[0];
             sNDrawn = 0;
+            extra_keys();
             double t = now();
             co_run(0);
             sGameTime += now() - t;
@@ -705,6 +773,8 @@ static void run(void)  // main.c's loop
                     W8(arrow_manager() + 0x68, 0xFF);
             }
             link_exchange();
+            if (sMash && sShared)
+                reach();
         } else {
             for (i = 0; i < sGames; i++) {  // one game frame each, drawn; then the link
                 G = &sGba[i];
@@ -732,6 +802,8 @@ static void run(void)  // main.c's loop
                 fclose(sWav);
             }
             double all = now() - sStart;
+            if (sMash)
+                reach_report();
             printf("%u frames, %d players, in %.2f s: %.2f ms a frame (game %.2f, drawing %.2f)\n", sFrame, sPlayers, all,
                    all * 1000 / sFrame, (all - sRenderTime) * 1000 / sFrame, sRenderTime * 1000 / sFrame);
             exit(0);
@@ -898,6 +970,10 @@ int main(int argc, char **argv)
             if (!(sWav = fopen(v, "wb")) || fseek(sWav, 44, SEEK_SET))
                 return perror(v), 1;
             sSound = 1;
+        } else if (!strcmp(o, "--mash")) {
+            sMash = strtoul(v, 0, 10);
+        } else if (!strcmp(o, "--together")) {
+            sTogether = atoi(v);
         } else if (!strcmp(o, "--dsi")) {
             if (!dsi_load(v))
                 return fprintf(stderr, "no DSi sound data in %s\n", v), 1;

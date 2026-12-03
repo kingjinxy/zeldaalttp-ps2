@@ -197,7 +197,7 @@ static void try_enter(void)
         for (n = 0; n < 0x90; n++)
             W8(rec + n, R8(src + n));
         W32(rec + 0x2C, 0);
-        call3(F_sub_08012824, i, (R16(l + 0x2E) >> 4) + 1, R16(l + 0x32) >> 4);
+        call3(F_sub_08012824, i, (R16(l + 0x32) >> 4) + 1, R16(l + 0x36) >> 4);  // Entity x, y pixels
     }
     for (i = 1; i < sPlayers; i++) {
         struct Gba *g = &sGba[i];
