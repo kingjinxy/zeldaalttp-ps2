@@ -2054,3 +2054,16 @@ games of steps 84-86; only player 1's save is written now.
 picked 8 and replayed the input script: the shared stage and the 3x3 layout are right; 52-59 frames a second logged,
 drawing 6.4 ms and game 2.1 ms a frame (emulator). The menu itself was not exercised (no button input there). Not run on
 the console.
+
+## Step 88: 8 players run at 45 fps on the console; screen output on its own core (2026-12-03)
+
+The user's console log (step 87's build, 8 players): shared stage at a steady 45.0 frames a second, drawing 6.37 ms, game
+2.86 ms a frame; menus 60. Those 9.2 ms leave about 13 of the 22.2 ms a frame untimed: not measured, but the screen output
+was the untimed part (a division per scaled pixel, a 1280x720 clear every frame, libnx's linear-framebuffer conversion in
+`framebufferEnd`, all on the game's core).
+
+**Change (`tools/switch/nx.h`):** screen output runs in a thread on core 1 from a copy of the pictures; a table instead of
+the divisions; the screen cleared only when the layout changes. The log now has "screen output" ms.
+**Check:** Eden, temporary 8-player replay build: 3x3 layout right, no hang over 19,800 frames (screen output 2.5 ms there).
+Not yet run on the console.
+**If still short of 60:** the drawing (8 renders in turn) can be spread over cores 1 and 2.

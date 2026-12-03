@@ -17,6 +17,14 @@ static color_t sShown[8][256 * 160];  // each player's picture (in a stage one r
 
 static void nx_keep(int i) { memcpy(sShown[i], G->pixels, sizeof sShown[i]); }
 
+// Screen output on a core of its own (core 1), so scaling and the display's conversion of the frame don't take the
+// game's time: the main thread hands it a copy of the pictures when it has finished the previous one.
+static Thread sPresenter;
+static Semaphore sPresent, sFree;
+static color_t sFront[8][256 * 160];
+static int sFrontShared;
+static volatile double sPresentTime;  // scaling and framebufferEnd, without the wait for the display
+
 // ---- the games' coroutines: a thread each, only one of them (or the main thread) running at a time ----
 static void game(void);
 static void co_entry(void *arg)
@@ -94,44 +102,66 @@ static u16 keys(u64 b)
 
 static void put(u32 *out, u32 stride, int i, int atX, int atY, int w, int h)  // player i's picture scaled to w x h
 {
+    u16 from_x[1280];
     int x, y;
+    for (x = 0; x < w; x++)
+        from_x[x] = x * 240 / w;
     for (y = 0; y < h; y++) {
-        const color_t *from = sShown[i] + y * 160 / h * 256;
+        const color_t *from = sFront[i] + y * 160 / h * 256;
         u32 *to = out + (atY + y) * stride + atX;
         for (x = 0; x < w; x++)
-            to[x] = from[x * 240 / w] | 0xFF000000u;
+            to[x] = from[from_x[x]] | 0xFF000000u;
+    }
+}
+
+static void present(void *arg)
+{
+    int last = -1, i;
+    (void)arg;
+    for (;;) {
+        u32 stride, *out;
+        u64 t;
+        semaphoreWait(&sPresent);
+        out = framebufferBegin(&sFb, &stride);  // waits for the display: 60 frames a second at most
+        t = armGetSystemTick();
+        stride /= 4;
+        if (sFrontShared != last)  // the linear buffer keeps its contents: cleared when the layout changes
+            memset(out, 0, stride * 4 * 720), last = sFrontShared;
+        if (!sFrontShared)  // outside a stage only player 1's game runs
+            put(out, stride, 0, 160, 40, 960, 640);
+        else if (sPlayers == 2)
+            for (i = 0; i < 2; i++)
+                put(out, stride, i, 80 + i * 640, 200, 480, 320);
+        else if (sPlayers <= 4)  // 2x2
+            for (i = 0; i < sPlayers; i++)
+                put(out, stride, i, 80 + i % 2 * 640, 20 + i / 2 * 360, 480, 320);
+        else  // 3x3 around an empty centre, 1.5x
+            for (i = 0; i < sPlayers; i++) {
+                int c = i < 4 ? i : i + 1;
+                put(out, stride, i, 33 + c % 3 * 427, c / 3 * 240, 360, 240);
+            }
+        framebufferEnd(&sFb);
+        sPresentTime += (double)(armGetSystemTick() - t) / armGetSystemTickFreq();
+        semaphoreSignal(&sFree);
     }
 }
 
 static void nx_frame(void)  // after each frame: the screens, then the keys for the next one
 {
     static u64 tick;
-    static double game0, draw0;
-    u32 stride, *out;
+    static double game0, draw0, out0;
     int i;
     u64 b0;
     if (!appletMainLoop()) {
         saves(0);
+        semaphoreWait(&sFree);
         framebufferClose(&sFb);
         exit(0);
     }
-    out = framebufferBegin(&sFb, &stride);  // waits for the display: 60 frames a second at most
-    stride /= 4;
-    memset(out, 0, stride * 4 * 720);
-    if (!sShared)  // outside a stage only player 1's game runs
-        put(out, stride, 0, 160, 40, 960, 640);
-    else if (sPlayers == 2)
-        for (i = 0; i < 2; i++)
-            put(out, stride, i, 80 + i * 640, 200, 480, 320);
-    else if (sPlayers <= 4)  // 2x2
-        for (i = 0; i < sPlayers; i++)
-            put(out, stride, i, 80 + i % 2 * 640, 20 + i / 2 * 360, 480, 320);
-    else  // 3x3 around an empty centre, 1.5x
-        for (i = 0; i < sPlayers; i++) {
-            int c = i < 4 ? i : i + 1;
-            put(out, stride, i, 33 + c % 3 * 427, c / 3 * 240, 360, 240);
-        }
-    framebufferEnd(&sFb);
+    semaphoreWait(&sFree);  // the previous frame is out: this paces the game at the display's rate
+    memcpy(sFront, sShown, sPlayers * sizeof sShown[0]);
+    sFrontShared = sShared;
+    semaphoreSignal(&sPresent);
     for (i = 0; i < sPlayers; i++)
         padUpdate(&sPads[i]);
     b0 = padGetButtons(&sPads[0]);
@@ -144,9 +174,11 @@ static void nx_frame(void)  // after each frame: the screens, then the keys for 
     if (sFrame % 600 == 599) {  // the frame cost, without the wait for the display
         double all = now() - sStart, drawn = sRenderTime;
         u64 t = armGetSystemTick();
-        fprintf(stderr, "frame %u: %.1f frames a second, drawing %.2f ms a frame, game %.2f ms\n", sFrame + 1,
-                tick ? 600.0 * armGetSystemTickFreq() / (t - tick) : 0.0, (drawn - draw0) * 1000 / 600,
-                (sGameTime - game0) * 1000 / 600);
+        double shown = sPresentTime;
+        fprintf(stderr, "frame %u: %.1f frames a second, drawing %.2f ms a frame, game %.2f ms, screen output %.2f ms\n",
+                sFrame + 1, tick ? 600.0 * armGetSystemTickFreq() / (t - tick) : 0.0, (drawn - draw0) * 1000 / 600,
+                (sGameTime - game0) * 1000 / 600, (shown - out0) * 1000 / 600);
+        out0 = shown;
         (void)all;
         tick = t, draw0 = drawn, game0 = sGameTime;
         fflush(stderr);
@@ -206,6 +238,12 @@ static int nx_start(void)  // the folder, log, ROM, screen and controllers; 0: n
     framebufferCreate(&sFb, nwindowGetDefault(), 1280, 720, PIXEL_FORMAT_RGBA_8888, 2);
     framebufferMakeLinear(&sFb);
     semaphoreInit(&sDone, 0);
+    semaphoreInit(&sPresent, 0);
+    semaphoreInit(&sFree, 1);
+    if (R_FAILED(threadCreate(&sPresenter, present, NULL, NULL, 0x10000, 0x2C, 1)) || R_FAILED(threadStart(&sPresenter))) {
+        fprintf(stderr, "can't start the screen thread\n");
+        return 0;
+    }
     return 1;
 }
 #pragma pop_macro("eeprom")

@@ -28831,3 +28831,48 @@ Eight players reach the shared stage in Eden and the 3×3 layout is right. Befor
 
 - tool `PushNotification`: 
 
+## Claude
+
+**The build now starts with a text menu for choosing 2 to 8 players.** It's committed as `c3af2f2`. To update, copy only `fourswords.nro` from [build/switch/](build/switch/) to the SD card. In the menu, use the D-pad to change the number and A to start.
+
+**One change from what you tested on hardware:** every player count now uses the shared world, as your PS2 build does, instead of two separately linked games.
+
+- **Menus:** only player 1 controls them, and their screen is shown large until a stage starts. So you no longer need ZR to get a second player through file selection.
+- **Saves:** only player 1's save (`p1.sav`) is written now.
+- **In a stage:** two players are side by side, 3–4 are in a 2×2 grid, and 5–8 are in a 3×3 grid with the centre empty.
+- **One person:** ZR drives player 2 and ZL drives everyone. Players 3–8 can only be moved with ZL or their own controllers.
+
+**Checked:**
+- **PC:** 2, 3, 4, 5 and 8 players all reach the shared stage.
+- **Eden:** eight players reach it with the right 3×3 layout, using a temporary build that chose 8 itself.
+
+**Not checked:** I couldn't press buttons in Eden, so **the menu itself has never been operated**, and none of this has run on your console. Movement and room changes with three or more players are also untested.
+
+When you try it, the things to watch are whether the game stays smooth with 8 players and whether moving between rooms works. Please send `log.txt` afterwards, since it records the real drawing and game times for your player count.
+
+## User
+
+I copied the log to the VM shared folder
+
+- tool `Bash`: Find the log in the VM shared folder
+
+- tool `Bash`: Read the console log
+
+- tool `Bash`: Move screen output to a second core and test in Eden
+
+## Claude
+
+The new build is in `build/switch/`, and I'm testing a copy in Eden for the 3×3 layout and for hangs between the two cores. That takes about six minutes.
+
+- tool `Bash`: Read the Eden test's output
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/eden/par_screens.png
+
+## Claude
+
+The layout is still right and nothing hung over about 20,000 frames. I'll write this up and commit it.
+
+- tool `Bash`: Document the console result and commit
+
+- tool `PushNotification`: 
+
