@@ -28749,3 +28749,33 @@ The picture is right: both players side by side at the file select screen. I'll 
 
 - tool `SendUserFile`: 
 
+## Claude
+
+**The Switch build runs in Eden, and you were right about the keys.** Homebrew doesn't need them; answer "No" when Eden asks. Both players reach the file select screen side by side at 58–60 frames a second, and save files are written. I've sent the screen capture.
+
+**Limits of this test:**
+- **No picture on screen here:** Eden couldn't use this VM's graphics on an invisible display. I ran it with graphics output turned off and had a temporary build save its screen to a file.
+- **No input:** nothing past file select has run on the Switch build.
+- **Speed:** the timings (about 2 ms drawing, 0.5 ms game) come from an emulator on your PC, so they don't predict the real console.
+
+**Two mistakes on my side:**
+- **Your Eden folders:** my copy of Eden's settings still pointed at your real folders, so the first test runs wrote there. I removed the `switch/` folder my program created. Eden may also have written its usual system files under `nand/`, and there's a `sdmc/Nintendo` folder dated from the first run. I left those alone.
+- **Leftover processes:** seven Eden copies kept running after my tests, holding about 9 GB, much like the earlier IDE crash. I stopped them all and fixed the script.
+
+**To try it yourself:**
+1. Copy `fourswords.nro` and `port.gba` from [build/switch/](build/switch/) to `~/.local/share/eden/sdmc/switch/fourswords/`.
+2. In Eden, use File → Load File and pick the `.nro`.
+3. Check Eden's controller settings for players 1 and 2. To get through the menus alone, hold ZR on player 1's controller to control player 2.
+
+Whether you'll see a picture depends on Eden's graphics working on this VM. Vulkan didn't work for me, and your desktop's OpenGL may or may not be new enough. If it shows an error or a black screen, tell me what it says.
+
+## User
+
+I tried on real hardware. Performance seems locked at 60 FPS with two players. I tested a few stages and found that they all seemed to work without obvious bugs, but I couldn't proceed very far because some obstacles require me to control both players at once. I propose holding ZL for that.
+
+## Claude
+
+Adding ZL: while it's held, controller 1 drives both players at once.
+
+- tool `Bash`: Add ZL, rebuild, document and commit
+

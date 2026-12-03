@@ -1,7 +1,7 @@
 // The Switch's side of boot.c (devkitA64 + libnx; included by boot.c): two linked players side by side, controllers,
 // saves and a log under sdmc:/switch/fourswords/. The ROM image there is portrom.py's port.gba, the user's own.
-// Controllers 1 and 2 are players 1 and 2; holding ZR makes controller 1 drive player 2 instead (one person can then
-// get both through the menus). Quit with the HOME button.
+// Controllers 1 and 2 are players 1 and 2. For one person: holding ZR makes controller 1 drive player 2 instead, and
+// holding ZL makes it drive both at once (obstacles that need two Links). Quit with the HOME button.
 #include <sys/stat.h>
 
 #pragma push_macro("eeprom")  // boot.c's shorthand for the running player's; here it's each player's member
@@ -112,8 +112,9 @@ static void nx_frame(void)  // after each frame: both screens at 2x side by side
     padUpdate(&sPads[0]);
     padUpdate(&sPads[1]);
     b0 = padGetButtons(&sPads[0]), b1 = padGetButtons(&sPads[1]);
-    sGba[0].held = b0 & HidNpadButton_ZR ? 0 : keys(b0);
-    sGba[1].held = keys(b1) | (b0 & HidNpadButton_ZR ? keys(b0) : 0);
+    // ZL: controller 1 drives both; ZR alone: player 2 only
+    sGba[0].held = (b0 & (HidNpadButton_ZL | HidNpadButton_ZR)) == HidNpadButton_ZR ? 0 : keys(b0);
+    sGba[1].held = keys(b1) | (b0 & (HidNpadButton_ZL | HidNpadButton_ZR) ? keys(b0) : 0);
     saves(0);
     if (sFrame % 600 == 599) {  // the frame cost, without the wait for the display
         double all = now() - sStart, drawn = sRenderTime;

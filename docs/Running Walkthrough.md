@@ -2036,3 +2036,9 @@ PC: says nothing about the console). Saves written. No input was given, so nothi
 **Two mistakes of the test setup:** the copied `qt-config.ini` holds absolute `sdmc_directory`/`nand_directory` paths, so
 the first runs wrote into the user's real Eden folders (set all `*_directory` keys in the copy); and killing the AppImage
 launcher left Eden running, seven copies and about 9 GB (start it with `setsid` and kill the process group).
+
+## Step 86: first run on a real Switch; ZL drives both players (2026-12-02)
+
+User's report from the console: the two-player build seems locked at 60 frames a second; a few stages all seemed to work
+without obvious bugs, but obstacles needing both Links at once stopped one person's progress. Added at the user's
+proposal: holding ZL makes controller 1 drive both players (ZR: player 2 only, as before).
