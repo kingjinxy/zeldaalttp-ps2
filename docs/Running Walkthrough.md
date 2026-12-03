@@ -2067,3 +2067,17 @@ the divisions; the screen cleared only when the layout changes. The log now has 
 **Check:** Eden, temporary 8-player replay build: 3x3 layout right, no hang over 19,800 frames (screen output 2.5 ms there).
 Not yet run on the console.
 **If still short of 60:** the drawing (8 renders in turn) can be spread over cores 1 and 2.
+
+## Step 89: audio, steps 1 and 2: mGBA reference recording; the sound driver runs in the host (2026-12-03)
+
+User's design: only player 1's music, everyone's sound effects; panning by player position later.
+**Reference:** `tools/mgba_run ... --wav FILE` records GBA 0 (32768 Hz stereo). The game is stereo: DirectSound A goes only
+right and B only left (`SOUNDCNT_H` 0xA90E), and 48% of the intro's samples differ between the channels.
+**Host:** the VCount handler that calls the m4a driver is no longer skipped; `boot.c` has a stand-in for the mixer
+(`SoundMainRAM`, IWRAM 0x03006D18) that only does its exit (unlock, restore SoundMain's stack frame), and
+`__umul3232H32`'s ARM half (0x081339C8, one of step 79's unexplained skips).
+**Check against mGBA** (2 players, 8 checkpoints to frame 3890, player 1): 251 of 256 music-player comparisons identical;
+5 differ in 2 bytes each of player 30's (the music) clock, tempo and fade counters; probably the VCount handler's timing
+against the frame, to be rechecked with real samples. `SoundInfo` differs only in its two frame counters.
+**Tried:** a first dump stopped after 12 players and "matched" only idle ones; the game has about 32, music on number 30.
+**Not yet:** mixing (no sound comes out), tone and noise channels, output. The PS2 port is unchanged.

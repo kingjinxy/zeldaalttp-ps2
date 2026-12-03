@@ -28876,3 +28876,251 @@ The layout is still right and nothing hung over about 20,000 frames. I'll write 
 
 - tool `PushNotification`: 
 
+## Claude
+
+The console log shows **8 players at a steady 45 fps** in the shared world, and 60 in the menus. I've made a fix aimed at 60 and committed it as `2f03e5d`. It isn't tested on your console yet.
+
+| Per frame on your Switch, 8 players | Time |
+|---|---|
+| Drawing the 8 screens | 6.4 ms |
+| Game logic | 2.9 ms |
+| Not timed by the log | about 13 ms |
+| Total at 45 fps (60 needs 16.7 ms or less) | 22.2 ms |
+
+The drawing and game together are comfortably fast enough. The untimed part was most likely my screen output code, though I haven't measured that. It did a division for every pixel, cleared the whole screen every frame, and ran on the same core as the game.
+
+**The fix:** screen output now runs on a second processor core, without the divisions or the constant clearing. In Eden the 3×3 layout still looks right and nothing hung. Eden's timings don't tell us how fast it will be on your console.
+
+**To try it:** copy only `fourswords.nro` from [build/switch/](build/switch/) to the SD card, play an 8-player stage for a minute or so, and send me `log.txt` again. The log now includes a "screen output" time.
+
+If it's still under 60, the next step is to draw the eight screens on two cores at once. The log will show whether that's needed.
+
+## User
+
+Explain the Switch port architecture at a high level
+
+## Claude
+
+The Switch version doesn't run an emulator, and it doesn't compile your decompiled C directly. The game's GBA machine code is translated back into C ahead of time, then compiled for the Switch.
+
+**Build time, on your PC**
+
+```
+your ROM + build ──> relink: per-player arrays moved, room for 8 players
+                 ──> compile the 8 functions the port changes (for the GBA)
+                 ──> port.gba
+port.gba ──> translate ~8,000 functions from GBA code to C ──> compile for the Switch
+         ──> fourswords.nro
+```
+
+**Run time, on the Switch**
+
+```
+ translated game code
+        │  every memory access goes through the host
+        ▼
+ host: a pretend GBA per player (its own memory and registers)
+        │  BIOS calls, DMA, interrupts, link cable, saves
+        ▼
+ shared world ──> renderer (from mGBA) ──> screen output (second core)
+```
+
+**The key ideas**
+
+- **Why translate:** the game assumes 32-bit pointers and fixed GBA addresses, which a normal 64-bit Switch program can't provide. The translated code treats every address as a plain number and asks the host for the memory, so neither assumption matters. Converting the C by hand would have meant touching almost every file.
+- **GBA hardware:** the host replaces only what the game uses. A few routines the GBA ran from RAM are rewritten by hand.
+- **Shared world:** only player 1's game actually runs the world. Each other player is a small set of private bytes (camera, HUD and so on). Those are swapped in to run just the drawing side of a frame for that player, then swapped out. This mirrors your PS2 build.
+- **Graphics:** each player's picture is drawn at the GBA's own 240×160 and then scaled into the grid.
+- **Switch-specific code:** this is small and separate: the menu, controllers, screen, saves and log (`tools/switch/nx.h`). The same host runs on the PC, which is where it gets compared with mGBA frame by frame.
+
+**What it costs**
+
+- Changes to your C code only reach the Switch if that function is on the list of replaced functions, currently eight in [portrom.py](tools/switch/portrom.py). A new change to game code has to be added there.
+- The platform code exists twice. The shared-world logic was rewritten from the PS2's [shared.c](src/ps2/shared.c) into [shared.h](tools/switch/shared.h), so fixes to one don't carry to the other.
+- The program and `port.gba` both come from your ROM, so neither can be shared or committed.
+- There's no sound or wide view yet.
+
+## User
+
+Were you able to test performance on the emulator?
+
+## Claude
+
+Only in a limited way, and not in a way that predicts your console.
+
+| 8 players, shared stage | Frames a second | Drawing | Game | Screen output |
+|---|---|---|---|---|
+| Eden, before the fix | 52–59 | 6.4 ms | 2.1 ms | not logged |
+| Your Switch, before the fix | 45 | 6.4 ms | 2.9 ms | not logged |
+| Eden, after the fix | 52–60 | 5.6 ms | 1.8 ms | 2.5 ms |
+
+- **Eden didn't show the problem.** The same build ran near 60 there and at 45 on your console, so Eden's frame rate can't tell us whether the fix works.
+- **The timings aren't comparable.** Eden translates the Switch's processor instructions to run on your PC. It doesn't reproduce the real chip's speed or memory behaviour.
+- **No graphics output.** I had to use Eden's null renderer, so the cost of actually displaying frames isn't represented.
+- **No button input.** A temporary build chose 8 players and replayed a script that barely moves anyone.
+
+What Eden was useful for is showing that the program starts, the 3×3 layout is correct, and the two cores don't hang each other. For speed we need your console, so the next `log.txt` from the new build will tell us whether it reaches 60.
+
+## User
+
+Can we the performance figures between Eden and Switch analogously?
+
+## Claude
+
+Only very roughly, and not well enough to predict the frame rate. We have one matched pair, the same build with 8 players:
+
+| | Eden | Switch | Switch ÷ Eden |
+|---|---|---|---|
+| Drawing | 6.4 ms | 6.4 ms | about 1.0 |
+| Game | 2.1 ms | 2.9 ms | about 1.4 |
+| Frames a second | 52–59 | 45 | doesn't scale |
+
+The drawing times match closely, which is better than my last answer suggested. I'd still treat that as possibly coincidence:
+
+- **The two ratios disagree.** Different kinds of code slow down by different amounts in an emulator, so there's no single conversion factor.
+- **Eden varies by itself.** Drawing measured 6.4 ms in one run and 5.6 ms in the next, with drawing code I hadn't meant to change.
+- **It depends on your PC.** Another machine, or a busy one, would give different Eden numbers and a different ratio.
+- **Screen output has no reference.** It's the part I changed, and I have no console measurement of it. It depends on memory speed and graphics handling, which Eden reproduces least faithfully.
+
+What Eden can reasonably do is compare **two builds of ours against each other**. If a change halves a time in Eden, it probably helps on the console too, though maybe not by half. It can't tell us whether we've reached 60.
+
+One run of the new build on your Switch would give a second matched pair, including screen output. That would show whether the ratios hold or the first match was luck.
+
+## User
+
+Why can't we test GPU drawing on Eden in the VM?
+
+## Claude
+
+I only tried it on the invisible display, so I'll check what your actual desktop offers before answering.
+
+- tool `Bash`: Check the VM's graphics hardware and drivers
+
+## Claude
+
+**It may be possible. I stopped before exhausting the options, so "can't" would be too strong.**
+
+**What I saw on the invisible display:**
+- **Vulkan** (Eden's default) failed to start.
+- **OpenGL** fell back to `softpipe`, a very basic software driver, and Eden warned that it doesn't meet its OpenGL 4.6 requirement.
+- **Forcing the faster `llvmpipe` driver** produced no log from our program. I didn't find out why before moving to the null renderer.
+
+**What I haven't tried:**
+- **Mesa's software Vulkan (`lavapipe`).** It's installed on this VM, and I didn't point Eden at it. This is the first thing I'd try.
+- **Your real desktop.** The VM has a virtual graphics adapter (VMware SVGA II). With 3D acceleration enabled in VirtualBox it might offer enough OpenGL, though virtual adapters often stop short of 4.6. `glxinfo` isn't installed, so I couldn't check which version you have. Testing there would also put a window on your screen.
+
+**What it would gain us:** mainly the ability to see the real picture in Eden, without the temporary screen-dumping builds. It would help much less with speed. Our port draws the game on the processor, and uses the graphics chip only to show the finished frame. A software GPU would also run on your PC's processor, competing with the emulation and distorting the timings further.
+
+I can spend a short session trying `lavapipe` if you'd like to be able to watch it in Eden. For the frame rate question, a run on your console is still the quicker and more reliable test.
+
+## User
+
+For now, why don't we dig in to the sound code? What do we need to get started there?
+
+## Claude
+
+I'll check what's already known about the game's sound code before answering.
+
+- tool `Bash`: Survey the existing sound code and references
+
+- tool `Bash`: Look at the m4a tooling and reference sources
+
+- tool `Bash`: Locate the mixer and what mGBA can record
+
+## Claude
+
+We have most of what we need already, and nothing has to be downloaded. The game uses Nintendo's standard GBA sound driver, known as m4a or MP2K, which other Zelda and Pokémon decompilations have already worked out.
+
+**What we have**
+- **Driver code:** ours is still assembly in [rom5.c](src/rom5.c). The translator turns it into C like everything else, so the music sequencer doesn't need rewriting.
+- **References:** `reference/tmc` (Minish Cap) and `reference/pokeruby` both have the driver in C, plus the mixer's assembly. Our version sits between theirs, so they guide us but aren't a drop-in.
+- **Sound data:** [m4a_samples.py](tools/m4a_samples.py) already reads the song and instrument tables.
+- **Hardware reference:** the mGBA source is here, and it's the benchmark for how the game should sound.
+
+**What's missing**
+
+| Piece | Work |
+|---|---|
+| Sound updates each frame | Both ports currently skip them. Re-enable and check that the sequencer runs correctly. |
+| Sample mixer | A routine the game runs from RAM (`0x03006D19`). The translator can't handle it, so it needs rewriting in C. This is the main job. |
+| Tone and noise channels | GBA hardware we must imitate. mGBA's audio code could be borrowed, as we did with its graphics renderer. |
+| Output | Writing a WAV file on the PC, then the Switch's audio service. PS2 output can come later. |
+| A way to compare | Our mGBA test tool needs to record audio, so both can be compared on the same inputs. |
+
+**Proposed order, all on the PC first**
+1. Record reference audio from mGBA.
+2. Re-enable the sound updates and confirm the sequencer's state matches mGBA's.
+3. Write the mixer in C and compare its output sample by sample.
+4. Add the tone and noise channels.
+5. Add Switch output.
+
+**One design question for later:** in the shared world, there's one TV and up to eight players. I'd play music and world sounds once, from player 1's game. The open part is sounds that only one player's GBA would have made, such as their menu or low-health beeps. We could mix everyone's in, or only player 1's. It doesn't block steps 1–5.
+
+**One caveat:** I haven't run the translated sequencer yet. A few of its functions failed earlier replay tests in the PS2 translation, so step 2 may turn up problems.
+
+Should I start with steps 1 and 2?
+
+## User
+
+Does the game use stereo or mono output?
+
+- tool `Bash`: Check how the game routes its sound channels
+
+## Claude
+
+**Stereo.** At startup the game sends one of the GBA's two sample channels only to the right and the other only to the left. The setting is `0xA90E`, written to the sound mixing register by [sub_08134A84](asm/non_matching/rom5/sub_08134A84.inc). That's the standard stereo setup for this driver.
+
+- **Where it's audible:** the GBA's built-in speaker is mono, so you only hear stereo through headphones.
+- **Tone and noise channels:** these can be panned left or right separately, through a second register.
+- **Our port:** the Switch output should be two-channel. The mixer and the mGBA comparison need to handle left and right separately.
+
+I haven't checked how much the game actually uses it. The setup allows stereo, but music or effects could still be centred. There's a function that pans effects by position (`Sound_SetSfxPanWithPlayerCoords`), but from its location it looks like it belongs to A Link to the Past, not Four Swords. Recording audio from mGBA, the first step of the plan, would show how different the two sides are.
+
+## User
+
+To answer the design question, we would want only P1's music to play, but keep sound effects for everyone. Later, we can look into panning sounds left, right, or center to make it easier to track where your player is. Let's get started with the audio.
+
+## Claude
+
+Recorded: only player 1's music plays, sound effects play for everyone, and panning by player position comes later. I'm starting with steps 1 and 2: a reference recording from mGBA, then running the sound driver in the PC host. First I'll read how the driver hands over to its mixer.
+
+- tool `Write`: /home/alex/.claude/projects/-home-alex-Documents-zeldaalttp-ps2/memory/audio-design.md
+
+- tool `Bash`: Read the driver's entry point and the reference mixer
+
+- tool `Bash`: Read the test tool's loop and mGBA's audio interface
+
+- tool `Bash`: Read the per-player setup and frame loop
+
+- tool `Bash`: Find the frame callback
+
+- tool `Bash`: Add audio recording and record the intro
+
+- tool `Bash`: Run the sound driver in the PC host
+
+- tool `Bash`: Read the dump format and the sound state layout
+
+- tool `Bash`: Compare the sound driver's state with mGBA
+
+## Claude
+
+Every music player's state matches mGBA at every checkpoint. Identical idle players would prove nothing, though, so I'll confirm that songs are actually playing.
+
+- tool `Bash`: Check which music players are active
+
+## Claude
+
+No songs show up as playing at any checkpoint, so that match proves little. I'll check whether mGBA actually produces sound in this run, and look at the raw player data.
+
+- tool `Bash`: Check for sound and inspect the player data
+
+## Claude
+
+mGBA does play music in this run, but my dump stops after 12 players, and the game may have more. Raising the limit:
+
+- tool `Bash`: Compare all music players
+
+- tool `Bash`: Compare all players, including the music one
+
+- tool `Bash`: Regression check, document and commit
+

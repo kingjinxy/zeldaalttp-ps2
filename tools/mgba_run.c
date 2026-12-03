@@ -1,7 +1,7 @@
 // Headless mGBA runner: 1-4 GBAs on one link cable, a button script per GBA, screenshots and RAM dumps
 // at chosen frames. Build: tools/mgba_run.sh. Usage:
 //   mgba_run ROM FRAMES [--players N] [--inputs FILE] [--inputsP FILE] [--saveP FILE]
-//            [--shot N,N,...] [--out DIR] [--dump N[-M]:ADDR:LEN] [--watch ADDR] [--coverage FILE]
+//            [--shot N,N,...] [--wav FILE] [--out DIR] [--dump N[-M]:ADDR:LEN] [--watch ADDR] [--coverage FILE]
 // --coverage: write a bitmap of executed ROM halfwords (bit n = address 0x08000000 + 2n, all GBAs combined)
 // for tools/reach.py. Same run as without it (same RAM), a little slower.
 // --loads FILE: every load from ROM data (>= 0x08137B10), all GBAs: BIOS decompress/copy calls (swi 0x0B,
@@ -57,6 +57,7 @@
 // skipping GBAs that the link has put to wait, so a run always gives the same result.
 #include <zlib.h>
 #include <mgba/core/core.h>
+#include <mgba/core/blip_buf.h>
 #include <mgba/core/config.h>
 #include <mgba/core/log.h>
 #include <mgba/gba/core.h>
@@ -621,12 +622,37 @@ static void perPlayerFrame(int id, struct mCore *core, unsigned frame) {
 	perPlayerCompares++;
 }
 
+// --wav FILE: GBA 0's sound as 16-bit stereo at 32768 Hz, taken at the end of every video frame (the header's lengths
+// are filled in at exit)
+static FILE *wavFile;
+static uint32_t wavSamples;
+
+static void wavHeader(void) {
+	uint32_t bytes = wavSamples * 4;
+	uint32_t h[11] = { 0x46464952, 36 + bytes, 0x45564157, 0x20746D66, 16, 0x00020001, 32768, 32768 * 4, 0x00100004,
+	                   0x61746164, bytes };
+	rewind(wavFile);
+	fwrite(h, sizeof h, 1, wavFile);
+}
+
+static void wavFrame(struct mCore *core) {
+	blip_t *left = core->getAudioChannel(core, 0), *right = core->getAudioChannel(core, 1);
+	int16_t buf[4096 * 2];
+	int n = blip_samples_avail(left);
+	if (n > 4096) n = 4096;
+	blip_read_samples(left, buf, n, 1);
+	blip_read_samples(right, buf + 1, n, 1);
+	fwrite(buf, 4, n, wavFile);
+	wavSamples += n;
+}
+
 static void onFrame(void *context) {
 	struct Player *p = context;
 	int id = p - players;
 	struct mCore *core = p->core;
 	unsigned frame = p->frame++;
 	if (id == 0) bracketFrame = frame + 1;
+	if (id == 0 && wavFile) wavFrame(core);
 	if (id == 0 && gameFrames) fprintf(gameFrames, "%u %u\n", frame + 1, gameFrameCount);
 	if (frame >= frames) { p->done = 1; return; }
 	if (surveyPath) {
@@ -976,6 +1002,10 @@ int main(int argc, char **argv) {
 		else if (!strncmp(o, "--inputs", 8) && o[8] >= '0' && o[8] <= '3' && !o[9]) scripts[o[8] - '0'] = loadScript(v);
 		else if (!strncmp(o, "--save", 6) && o[6] >= '0' && o[6] <= '3' && !o[7]) saves[o[6] - '0'] = v;
 		else if (!strcmp(o, "--shot")) shots = v;
+		else if (!strcmp(o, "--wav")) {
+			if (!(wavFile = fopen(v, "wb"))) { perror(v); return 1; }
+			wavHeader();
+		}
 		else if (!strcmp(o, "--out")) outDir = v;
 		else if (!strcmp(o, "--dump") && ndumps < 512) dumps[ndumps++] = v;
 		else if (!strcmp(o, "--watch")) watch = strtoul(v, NULL, 0);
@@ -1092,6 +1122,11 @@ int main(int argc, char **argv) {
 		p->callbacks.context = p;
 		core->addCoreCallbacks(core, &p->callbacks);
 		core->reset(core);
+		if (i == 0 && wavFile) {  // after the reset, which sets the buffers up
+			core->setAudioBufferSize(core, 4096);
+			blip_set_rates(core->getAudioChannel(core, 0), core->frequency(core), 32768);
+			blip_set_rates(core->getAudioChannel(core, 1), core->frequency(core), 32768);
+		}
 		if (nplayers > 1) {
 			// After the reset, which unloads the SIO driver; in player order, so node ids equal player numbers.
 			struct GBA *gba = core->board;
@@ -1168,6 +1203,7 @@ int main(int argc, char **argv) {
 		}
 		printf("recorded %u frames to %s\n", players[0].frame, play);
 	}
+	if (wavFile) wavHeader(), fclose(wavFile);
 	if (surveyPath) surveyWriteReport();
 	for (int b = 0; b < nbrackets; b++)
 		printf("bracket %08X: %llu calls, world bytes changed %.1f per call, per-player %.1f per call\n", bracketAddr[b],

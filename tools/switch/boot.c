@@ -325,10 +325,27 @@ static void update_entities(void)
     W16(0x0300020A, 0);
 }
 
+// The driver's mixer (SoundMainRAM, run from IWRAM): entered from SoundMain (sub_081339D4) with its frame on the
+// stack and returns for it. shortcut: no mixing yet, only that exit (the sequencer runs; channels don't advance).
+static void sound_mix(void)
+{
+    u32 sp = gCpu.r[13], info = R32(sp + 24);
+    int i;
+    W32(info, 0x68736D53);  // SoundMain's lock
+    sp += 28;
+    for (i = 0; i < 4; i++)
+        gCpu.r[8 + i] = R32(sp + 4 * i);
+    for (i = 0; i < 4; i++)
+        gCpu.r[4 + i] = R32(sp + 16 + 4 * i);
+    gCpu.r[15] = R32(sp + 32);
+    gCpu.r[13] = sp + 36;
+}
+
 // code addresses that aren't translated Thumb: the IWRAM copies and the ARM routines. Returns 1 if a port ran
 static int port(u32 a)
 {
     switch (a & ~1u) {
+    case 0x081339C8: gCpu.r[0] = (u32)((u64)gCpu.r[0] * gCpu.r[1] >> 32); return 1;  // __umul3232H32's ARM half
     case 0x03000E40: case 0x080007C4: arm_collide(); return 1;
     case 0x03005AE0: case 0x080008A8: arm_near(gCpu.r[0]); return 1;
     case 0x03000530: case 0x08008FA4: arm_tilemap(gCpu.r[0], gCpu.r[1]); return 1;
@@ -375,6 +392,10 @@ void gstate_run(u32 a)
     if ((a & ~1u) == 0x087E0020) {  // portrom.py's mode table entry (src/fs_only.c): start Four Swords
         gCpu.r[15] = 0x08030E0C | 1;
         a = gCpu.r[15];
+    }
+    if ((a & ~1u) == 0x03006D18) {
+        sound_mix();
+        return;
     }
     if (port(a)) {
         gCpu.r[15] = gCpu.r[14];
@@ -477,10 +498,7 @@ static void vblank(void)  // frame.c's ps2_vblank_run
         IO16(4) = (IO16(4) & ~1) | 4;
         IO16(0x202) |= 4;
         vc = R32(0x03000B78);
-        if ((vc & ~1u) == 0x0800B7FC) {  // shortcut: the sound mixing interrupt: only its hand-back, as the PS2
-            IO16(4) = 0x28 | (IO16(4) & 7);
-            W32(0x03000B78, 0x0800B7A1);
-        } else if (vc)
+        if (vc)
             call(vc, 0, 0);
         IO16(0x202) &= ~4;
         IO16(4) &= ~4;
