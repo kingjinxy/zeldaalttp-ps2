@@ -7,8 +7,14 @@
 
 #ifdef MIXER_ONLY  // the replay checker (rt.c): no output
 #define mix_out(buf, info, n) ((void)0)
+#define HQ_CHANNEL(...) ((void)0)
+#define HQ_BEGIN(info) ((void)0)
 #else
 #include "psg.h"
+
+#include "hq.h"
+#define HQ_CHANNEL(...) do { if (sHQ && sWav && G == sGba) hq_channel(__VA_ARGS__); } while (0)
+#define HQ_BEGIN(info) do { if (sHQ && sWav && G == sGba) hq_begin(info); } while (0)
 
 static FILE *sWav;
 static u32 sWavSamples;
@@ -18,6 +24,26 @@ static u32 sWavSamples;
 // game sets SOUNDCNT_H) and the tone and noise channels are added, limited to the 10-bit range and cut to the selected
 // precision (the game: 8 bits). Then down to 48 kHz by averaging each output sample's span (not the hardware's: only
 // the file's rate). The scale to 16 bits is mGBA's (48 a unit).
+static void hq_out(void)
+{
+    int i, j;
+    sHwRate = RATE * 4;
+    for (i = 0; i < sHqCount; i++) {
+        int l = 0, r = 0, k;
+        float v[2];
+        short s[2];
+        for (j = 0; j < 4; j++)
+            psg_sample(&l, &r);
+        // the hardware's scale: a sampled channel's s8 * 4, times 48 (as mix_out)
+        v[0] = (((sMute & 32) ? 0 : sHqRing[sHqAt][1][i] * ((IO16(0x82) & 8) ? 4 : 2)) + l / 4.0f) * 48;
+        v[1] = (((sMute & 16) ? 0 : sHqRing[sHqAt][0][i] * ((IO16(0x82) & 4) ? 4 : 2)) + r / 4.0f) * 48;
+        for (k = 0; k < 2; k++)
+            s[k] = v[k] > 32767 ? 32767 : v[k] < -32768 ? -32768 : v[k];
+        fwrite(s, 4, 1, sWav);
+        sWavSamples++;
+    }
+}
+
 static void mix_out(u32 buf, u32 info, u32 n)
 {
     static u32 owed, acc;
@@ -27,6 +53,10 @@ static void mix_out(u32 buf, u32 info, u32 n)
     (void)info;
     if (!sWav || G != sGba)
         return;
+    if (sHQ) {
+        hq_out();
+        return;
+    }
     sHwRate = 32768u << res;
     owed += 280896u * (sHwRate / 64);  // the frame lasts 280896 / 16777216 s
     hw = owed / (16777216u / 64);
@@ -54,7 +84,7 @@ static void mix_out(u32 buf, u32 info, u32 n)
 
 static void mix_channel(u32 info, u32 ch, u32 buf, u32 n)
 {
-    u32 status = R8(ch), wav = R32(ch + 0x24), env, v, i, ptr, loopPtr = 0, loopLen = 0;
+    u32 status = R8(ch), wav = R32(ch + 0x24), env, v, i, ptr, loopPtr = 0, loopLen = 0, isNew = status & 0x80;
     s32 count;
     int volR, volL;
     if (!(status & 0xC7))
@@ -121,6 +151,11 @@ apply:
     }
     count = R32(ch + 0x18);
     ptr = R32(ch + 0x28);
+    {
+        int fixed = R8(ch + 1) & 8;
+        HQ_CHANNEL((ch - info - 0x50) / 0x40, isNew != 0, volR, volL, ptr, fixed ? 0 : R32(ch + 0x1C), count,
+                   fixed ? 1.0 : (u32)(R32(info + 0x18) * R32(ch + 0x20)) / 8388608.0, loopPtr, loopLen, n);
+    }
 #define ADD(s) (W8(buf + i, R8(buf + i) + ((volR * (s)) >> 8)), W8(buf + LEFT + i, R8(buf + LEFT + i) + ((volL * (s)) >> 8)))
     if (R8(ch + 1) & 8) {  // fixed rate: one sample of the wave per output sample
         for (i = 0; i < n; i++) {
@@ -197,6 +232,7 @@ static void sound_mix(void)
             W8(buf + LEFT + i, 0);
         }
     }
+    HQ_BEGIN(info);
     for (i = 0; i < R8(info + 6); i++)
         mix_channel(info, info + 0x50 + 0x40 * i, buf, n);
     mix_out(buf, info, n);

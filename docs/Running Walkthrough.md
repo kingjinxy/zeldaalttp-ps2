@@ -2119,3 +2119,16 @@ for the file, at mGBA's 16-bit scale (48 a unit; 64 before, the third too loud o
 similarity 0.95-0.99, noise 0.79 per half second (what two different noise signals of one colour score) and 0.97 averaged
 over time (ours a little weaker below 2 kHz: mGBA/ours 1.27-1.35; probably its filtering, not checked).
 **Not checked:** against a real GBA (the user may record one later; the output circuit and speaker aren't modelled).
+
+## Step 93: audio: the optional high-quality mix, and a song jukebox (2026-12-03)
+
+`boot --hq 1` (`tools/switch/hq.h`): the game's mixer still runs and keeps the notes' state; before it plays a channel the
+same stretch of the wave is rendered at 48 kHz in floating point (Catmull-Rom interpolation, volume ramped over the
+frame, the same reverb at full precision, no 8-bit wrap), restarting from the game's state every frame; tone channels
+generated at 4x and averaged. `boot --songs N,N,...` (one player) stops the music player and starts the next song every
+900 frames from frame 600. Music is songs 400-441 or so of `gSongTable` (0x083C3BBC).
+**Check** (9 songs, against the GBA-mode output): similarity 0.99 below 1 kHz, 0.98 to 2.5 kHz at the same level, 0.93 to
+5 kHz (HQ 1.18x: linear interpolation droops there); above 5.3 kHz HQ has 0.62x the energy (fewer resampling images).
+Whether it sounds better is for the user's ear.
+**Tried:** the jukebox first used 0x083C3E34 as the song table (79 entries late; `tools/m4a_samples.py`'s default), so
+the starts did nothing visible and the first "many songs" recording was mostly the title music.

@@ -471,6 +471,7 @@ static double now(void)
     return t.tv_sec + t.tv_nsec * 1e-9;
 }
 
+static u32 sSongs[32], sNSongs, sSongFrames = 900;  // --songs: a jukebox, from frame 600
 static void vblank(void)  // frame.c's ps2_vblank_run
 {
     u32 h = R32(0x03000B74), done = 0, line, vc;
@@ -539,6 +540,12 @@ static void frame(void)  // one VBlankIntrWait: this player's frame is done
         lag[i]++;
     }
     vblank();
+    if (G == sGba && sFrame >= 600 && !((sFrame - 600) % sSongFrames) && (sFrame - 600) / sSongFrames < sNSongs) {
+        u32 n = sSongs[(sFrame - 600) / sSongFrames], player = R16(0x083C3BBC + 8 * n + 4);
+        // the song's music player (gMPlayTable): stopped first, or a song of higher priority keeps playing
+        call(0x08134F21, R32(0x083C3A3C + 12 * player), 0);  // MPlayStop
+        call(0x08134709, n, 0);                              // m4aSongNumStart
+    }
     G->cpu = gCpu;
     co_yield_(G - sGba);
     gCpu = G->cpu;
@@ -887,6 +894,14 @@ int main(int argc, char **argv)
         else if (!strcmp(o, "--wav")) {
             if (!(sWav = fopen(v, "wb")) || fseek(sWav, 44, SEEK_SET))
                 return perror(v), 1;
+        } else if (!strcmp(o, "--hq")) {
+            sHQ = atoi(v);
+        } else if (!strcmp(o, "--songs")) {
+            char *e = (char *)v;
+            for (sNSongs = 0; *e && sNSongs < 32; sNSongs++) {
+                sSongs[sNSongs] = strtoul(e, &e, 10);
+                e += *e == ',';
+            }
         } else if (!strcmp(o, "--mute")) {
             sMute = strtoul(v, 0, 0);
         } else if (!strcmp(o, "--out"))

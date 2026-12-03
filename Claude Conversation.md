@@ -29336,3 +29336,69 @@ Averaged over time, noise matches well (0.969), so it was the randomness. Mine h
 
 - tool `SendUserFile`: 
 
+## Claude
+
+**Both changes are done, and our output is now much closer to mGBA.** It's committed as `e5a8c62` (`make compare` OK). I've sent the new recording alongside mGBA's from the same inputs.
+
+**The chip's output stage:** the game sets the GBA to 8-bit output at 65,536 Hz. Our port now limits and rounds the final mix the same way before writing it at 48 kHz.
+
+**Each channel on its own**, compared with mGBA:
+
+| Channel | Similarity (1 is identical) | Volume, mGBA ÷ ours |
+|---|---|---|
+| Sampled A and B | 0.99 | 0.99 |
+| Wave | 0.99 | 1.01 |
+| Square 1 and 2 | 0.95–0.96 | 0.94–0.98 |
+| Noise | 0.79 (0.97 averaged over time) | 0.87 |
+
+- **All six channels are there.** Overall volume now matches too (0.98).
+- **Noise:** the 0.79 is what two different random hisses of the same kind would score. Ours has a bit less low rumble than mGBA's, probably because of mGBA's filtering, though I haven't confirmed that.
+- **Where we differ on purpose:** a real GBA rounds to 8 bits and mGBA doesn't, so ours is slightly grittier by design.
+- **Peaks:** our loudest moment reaches the chip's output limit, while mGBA's stops a little short of it. If you hear a crackle on loud effects, tell me.
+
+None of this has been compared with a real GBA. If you can record one from its headphone jack later, that would settle where mGBA and our port differ from hardware.
+
+Shall I go on to **Switch output**, starting with player 1's sound?
+
+## User
+
+Let's do the HQ sound mixing option. Can we try having more songs? The last 30 seconds are the same song looping
+
+## Claude
+
+I'll do both. For the HQ mixer, the original mixer keeps running and stays in charge of the notes. Just before it plays each channel, the HQ mixer renders the same stretch of the same sample at 48 kHz. It restarts from the game's state every frame, so it can't drift out of step.
+
+For more songs, I'll add a jukebox to the host that starts tracks from the game's song table directly. First, finding the function that starts a song and the music entries.
+
+- tool `Bash`: Find the song start function and music entries
+
+- tool `Bash`: Identify the music songs
+
+## Claude
+
+The game's music is the set of songs numbered about 321–362, and `0x08134708` starts a song by number. Now the HQ mixer and a `--songs` jukebox option:
+
+- tool `Bash`: Add the HQ mixer and jukebox, then compare
+
+- tool `Bash`: Check the HQ mix by band and song changes
+
+- tool `Bash`: Verify the jukebox actually changes songs
+
+- tool `Bash`: Stop the old song before starting the next
+
+- tool `Bash`: Read the song start's accept condition
+
+- tool `Bash`: Inspect the player's state at each song start
+
+- tool `Bash`: Check the translated song start function
+
+- tool `Bash`: Fix the table address and re-record
+
+## Claude
+
+All nine songs now start correctly. I'll write this up, commit and send you both versions.
+
+- tool `Bash`: Document and commit the HQ mixer
+
+- tool `SendUserFile`: 
+
