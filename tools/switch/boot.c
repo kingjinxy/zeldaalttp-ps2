@@ -724,23 +724,6 @@ static void draw(int i)  // the running memory is player i's: its screen, its ke
     IO16(0x130) = 0x3FF & ~own->held;
 }
 
-// The game's link carries four players' keys. Players 5-8's go straight into its tables of keys held and newly pressed
-// (gUnknown_03000940 and gUnknown_03005E10, moved to 0x04001580 and 0x04001590 with room for 8), which nothing else
-// writes for them, before the world's frame. A script, the test driver or the controllers set sGba[i].held.
-static void extra_keys(void)
-{
-    static u16 last[8];
-    int i;
-    for (i = 4; i < sPlayers; i++) {
-        u16 v = sGba[i].held;
-        if (sMash)
-            v = sGba[i].held = mash(i);
-        *(u16 *)(sGba[0].moved + 0x580 + 2 * i) = v;
-        *(u16 *)(sGba[0].moved + 0x590 + 2 * i) = v & ~last[i];
-        last[i] = v;
-    }
-}
-
 static void run(void)  // main.c's loop
 {
     for (;;) {
@@ -748,7 +731,6 @@ static void run(void)  // main.c's loop
         if (sShared) {  // the world's frame in player 1's coroutine, then a view pass for each other player
             G = &sGba[0];
             sNDrawn = 0;
-            extra_keys();
             double t = now();
             co_run(0);
             sGameTime += now() - t;

@@ -29810,3 +29810,76 @@ I'll measure the delay rather than estimate it: press a button for players 1, 2 
 
 - tool `Bash`: Unit-check the search, rebuild, document, commit
 
+## Claude
+
+**Players 5–8 now start on a free tile they can actually walk to from their partner.** It's committed as `a702716`, on both ports, and the new `.nro` is in `build/switch/`. On input timing, 5–8 are 2 frames (about 33 ms) ahead of 1–4, as measured above.
+
+**How placement works:** the game keeps a wall map for each room in memory. When player 5 is created, the port searches outward from player 1 across open floor and takes the nearest free tile (likewise 6 from 2, and so on). It never crosses a wall. If there's no free tile nearby, the new Link starts on its partner's own tile.
+
+**Checked:**
+- A small test on made-up rooms covers walls, an occupied tile and being walled in.
+- On the first stage it picks the same four tiles as before, and all eight Links move.
+- The PS2 build compiles but hasn't been run.
+
+**This may not fix everything you saw:**
+- **Only the first stage tested:** my script can't reach the maps where you noticed the problem.
+- **Area changes:** when the game places Links itself, for example moving to a new area within a stage, it only places four. The new search doesn't run then, so that could also strand players 5–8. I haven't observed it, only read it in the code.
+- **Hazards:** pits and water aren't marked as walls, so a Link could start on one.
+
+**Which stage and spot did you see it in, and did it happen right at the start or after moving to a new area?** That tells me which of these to chase. If it was after an area change, the next step is to run the same placement whenever the game repositions the first four Links.
+
+## User
+
+Is there any way to keep all players' input delay in line, and at the same time reduce it? I saw the spawn issue in the Sea of Trees stage, but because the maps are randomized, it may not appear on the first try
+
+- tool `Bash`: Note the stage and read the key table code
+
+## Claude
+
+**Yes, both at once.** The game keeps a short history of everyone's buttons and reads the entry from 2 frames ago ([`sub_08037750`](src/fs_game.c#L379), `f494 - 2`). That wait exists so linked GBAs have time to exchange buttons. With one shared world, nothing needs exchanging.
+
+So the port can replace what that function produces with the current buttons for all eight players:
+
+| | Delay inside the game now | After |
+|---|---|---|
+| Players 1–4 | 2 frames (33 ms) | 0 |
+| Players 5–8 | 0 | 0 |
+
+- **How:** a small port-only hook at the end of that function, built into both ports the same way as the other changed functions. It also replaces my current workaround for 5–8.
+- **What I'd check:** the other place the game writes these button tables (`sub_0803DD94`), pausing, text boxes, and "who pressed this" prompts. The hook must not break any of them, or the link's own sync check.
+- **What it doesn't remove:** the delay from drawing the frame and showing it on screen. I estimate that at about 2 more frames on the Switch, though I haven't measured it. It affects everyone equally. Reducing it is a separate job that needs the console to measure.
+
+**On the Sea of Trees:** thanks, that helps. Random rooms are why I'd check placement while the game runs rather than map by map. My new search does that at the start of a stage. It doesn't yet cover Links the game places itself later. **Did you see them stranded as soon as the stage began, or after moving into a new area?** If it was at the start, the new build may already have fixed it. If it was later, I need to handle area changes too.
+
+Shall I go ahead with the input hook?
+
+## User
+
+It was as soon as the stage started. Proceed with the input hook
+
+## Claude
+
+It happened at stage start, so the placement fix should cover what you saw. Now the input hook. One thing to handle: the per-player view passes also run the game's button update, and these tables belong to the shared world. The hook therefore computes the buttons once in the world frame and writes the same values back in each view pass.
+
+- tool `Bash`: Add the input hook to both ports
+
+## Claude
+
+`make compare` still matches with the empty macro. Now rebuilding the port ROM and translation, then measuring the delay again and rerunning the movement test.
+
+- tool `Bash`: Rebuild, measure delay and rerun movement tests
+
+- tool `Bash`: Test pausing, linked mode and the PS2 build
+
+## Claude
+
+Pausing and unpausing work from players 1 and 3. Players 5–8 can now press Start for the first time, and the game's pause code was written for four, so that needs its own test.
+
+- tool `Bash`: Test pausing from players 5 and 8
+
+## Claude
+
+Pressing Start as player 5 or 8 does nothing: the game's pause check looks at four players only. It's harmless, with no crash or glitch. I'll record that and commit.
+
+- tool `Bash`: Document, commit and check the ROM image
+

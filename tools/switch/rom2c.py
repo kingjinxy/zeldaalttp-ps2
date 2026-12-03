@@ -47,7 +47,7 @@ if port:
 fn = {o: "f_%08X" % (BASE + o) for o in starts}  # unique names (the ELF has repeated static ones)
 gsnames = set(fn.values())
 g.RAM_CODE_CHECK = False
-HOOKS = ["hook_ps2_as_player", "hook_ps2_as_player_end"]  # boot.c
+HOOKS = ["hook_ps2_as_player", "hook_ps2_as_player_end", "hook_ps2_port_keys"]  # boot.c
 gsnames |= set(HOOKS)
 
 

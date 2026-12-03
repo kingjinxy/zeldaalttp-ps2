@@ -388,6 +388,7 @@ void sub_08037750(void)
         gUnknown_03005E10_b[i].v = gUnknown_03000494 > 7 ? v & ~gUnknown_03000940_b[i].v : 0;
         gUnknown_03000940_b[i].v = v;
     }
+    PORT_KEYS();
 }
 
 
@@ -2402,6 +2403,7 @@ void sub_0803DD94(void)
         gUnknown_03005E10_b[i].v = v & (v ^ gUnknown_03000940_b[i].v);
         gUnknown_03000940_b[i].v = v;
     }
+    PORT_KEYS();
     gUnknown_03000950 = gUnknown_03000940[gLCDRegisterBuffer];
     gUnknown_03006734 = gUnknown_03005E10[gLCDRegisterBuffer];
     gUnknown_03000FC0.unk12 = gHeldKeys;

@@ -2203,3 +2203,15 @@ before, and all eight move. PS2 compiles; not run.
 **Open:** other maps untested (the script only reaches the first stage); pits and water read as open; Links 5-8 are only
 placed when the shared world starts, not by the game's own placing at later area changes (`sub_080128EC` places
 `gUnknown_03006C80.unk0` = 4 players), which may be another source of the stranded Links the user saw.
+
+## Step 99: shared world: every player's buttons without the link's delay (2026-12-03)
+
+`sub_08037750` takes the keys from the link's ring 2 frames back. `PORT_KEYS()` (`include/variables.h`; empty in the
+matching build, `make compare` OK) at its end and in `sub_0803DD94` lets the ports write this frame's buttons of all
+players into the tables, in the shared world only (linked games stay on the link). The world frame computes them; view
+passes, which run the same update, write the same values. Both functions are added to `portrom.py`'s replaced ones
+(10 now). This replaces step 97's separate writing for players 5-8, and covers the PS2 too (compiles, not run).
+**Check:** a button held from a world frame is in the table that frame for all 8, newly pressed once; players 1 and 3
+pause and unpause; 80,000-frame random runs (8, 8 together, 2 players) without problems; linked 2-player output
+unchanged. **Limit:** Start from players 5-8 does nothing (the game's pause checks four players).
+**Left:** the delay from drawing and display, not measured.

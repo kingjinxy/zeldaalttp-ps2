@@ -951,6 +951,14 @@ extern u16 gUnknown_03000208[];
 //extern gUnknown_030003D8;
 //extern gUnknown_030003DC;
 extern u8 gLCDRegisterBuffer;  // this GBA's player number (0-3)
+// The ports' hook after the game has filled its tables of keys held and newly pressed from the link: in the shared
+// world they get every player's buttons of this frame instead (the link's are 2 frames old, and carry 4 players).
+#if defined(PLATFORM_PS2) || defined(PLATFORM_SWITCH)
+void ps2_port_keys(void);
+#define PORT_KEYS() ps2_port_keys()
+#else
+#define PORT_KEYS() ((void)0)
+#endif
 // "is player p this GBA?", for code that does something for the local player only. The PS2 shared world runs it for
 // any player: AS_PLAYER puts that player's own memory in place (src/ps2/shared.c), AS_PLAYER_END puts it back.
 #if defined(PLATFORM_PS2) || defined(PLATFORM_SWITCH)

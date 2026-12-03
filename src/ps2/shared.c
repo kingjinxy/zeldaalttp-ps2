@@ -122,6 +122,28 @@ void ps2_as_player_end(void)
     sAsPlayer = -1;
 }
 
+// PORT_KEYS (include/variables.h): every player's buttons of this frame into the game's tables of keys held and newly
+// pressed (gUnknown_03000940, gUnknown_03005E10; moved, room for 8), from each player's KEYINPUT. Bit 0x400, which the
+// link adds, is kept. The tables are the world's: a view pass, which runs the game's update again, gets the world frame's.
+extern u16 gUnknown_03000940[], gUnknown_03005E10[];
+static int sInView;
+void ps2_port_keys(void)
+{
+    static u16 held[8], pressed[8];
+    int i;
+    if (!ps2_shared)
+        return;
+    for (i = 0; i < sInstances; i++) {
+        if (!sInView) {
+            u16 v = (~*(volatile u16 *)ps2_shared_ptr(i, 0x48130) & 0x3FF) | (i < 4 ? gUnknown_03000940[i] & 0x400 : 0);
+            pressed[i] = *(volatile u32 *)0x03000494 > 7 ? v & ~held[i] : 0;
+            held[i] = v;
+        }
+        gUnknown_03000940[i] = held[i];
+        gUnknown_03005E10[i] = pressed[i];
+    }
+}
+
 // ---- the view pass ----------------------------------------------------------------------------------------------------
 
 void rom2_read_keys(void);
@@ -295,6 +317,7 @@ static void check_after(int inst)
 void ps2_shared_views(int instances, void (*render)(int inst))
 {
     int i;
+    sInView = 1;
     for (i = 1; i < instances; i++) {
         overlay_swap(i);
         check_before();
@@ -304,6 +327,7 @@ void ps2_shared_views(int instances, void (*render)(int inst))
         ps2_input_frame(i);  // keys for this player's next frame
     }
     overlay_swap(0);
+    sInView = 0;
     sNDrawn = 0;  // for instance 0's next frame
     {
         u8 *m = arrow_manager();
@@ -449,6 +473,7 @@ int ps2_shared_try_leave(int instances)
 }
 #else
 typedef unsigned int u32;
+void ps2_port_keys(void) {}
 void ps2_gstate_seen(u32 r0) { (void)r0; }  // the gstate entry watch is never set without the shared world
 int ps2_as_player(int p) { return *(volatile unsigned char *)0x03000414 == p; }  // AS_PLAYER: only "is it me?"
 void ps2_as_player_end(void) {}

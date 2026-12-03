@@ -16,10 +16,10 @@ from moved import moved  # noqa: E402
 
 CHANGED = {  # file: (where its compiled copy goes, extra defines, the functions taken from it)
     "fs_game": (0x08710000, [], ["sub_080383F0", "sub_08039D64", "sub_08052A88", "sub_08052B88", "sub_08052C0C",
-                                 "sub_08055A08", "sub_0805BF9C"]),
+                                 "sub_08055A08", "sub_0805BF9C", "sub_08037750", "sub_0803DD94"]),
     "file_select": (0x08780000, ["-DNONMATCHING"], ["sub_08012824"]),
 }
-HOOKS = {"ps2_as_player": 0x087E0000, "ps2_as_player_end": 0x087E0010}  # the host's (boot.c)
+HOOKS = {"ps2_as_player": 0x087E0000, "ps2_as_player_end": 0x087E0010, "ps2_port_keys": 0x087E0030}  # the host's (boot.c)
 TABLES = 0x087F0000  # gPlayerRecordPtrs, gPlayerLinkPtrs, gPlayerBlockPtrs, 8 words each (as src/ps2/players.c)
 RECORDS = 0x04001000
 out = os.path.abspath(sys.argv[1])
