@@ -312,6 +312,9 @@ void ps2_shared_views(int instances, void (*render)(int inst))
     }
 }
 
+#define START_BYTE(a) (*(volatile u8 *)(a))
+#include "start_tile.h"
+
 // ---- entering and leaving ----------------------------------------------------------------------------------------------
 
 #define MAIN_STATE 0x46D10u  // live-block offsets: gMainState (2: Four Swords), gUnknown_03005050 (9: the stage loop)
@@ -344,6 +347,13 @@ int ps2_shared_try_enter(int instances, void (*select)(int inst))
         memcpy((void *)0x04001680, &gUnknown_03006C80x, 0x8C);
         memset((void *)(0x04001680 + 0x70), 0, 16);
         memset((void *)0x04001710, 0, 4 * 0x70);  // their 0x70-byte blocks (src/ps2/players.c), as the stage start clears 1-4's
+        unsigned short taken[8];  // the tiles Links stand on
+        int ntaken = 0;
+        for (i = 0; i < 4; i++) {
+            u8 *l = *(u8 **)(gUnknown_03006A30 + i * 0x90 + 0x28);
+            if (l)  // Entity x, y pixels at +0x32, +0x36
+                taken[ntaken++] = (*(u16 *)(l + 0x36) >> 4 & 63) * 64 + (*(u16 *)(l + 0x32) >> 4 & 63);
+        }
         for (i = 4; i < instances; i++) {
             u8 *rec = gUnknown_03006A30 + i * 0x90, *src = gUnknown_03006A30 + (i - 4) * 0x90;
             u8 *l = *(u8 **)(src + 0x28);
@@ -351,7 +361,12 @@ int ps2_shared_try_enter(int instances, void (*select)(int inst))
                 continue;
             memcpy(rec, src, 0x90);  // player (n - 4)'s record as set up by the stage start (Step 68)
             *(u32 *)(rec + 0x2C) = 0;  // its second entity pointer
-            sub_08012824(i, (*(u16 *)(l + 0x32) >> 4) + 1, *(u16 *)(l + 0x36) >> 4);  // sets rec + 0x28 (x, y pixels)
+            {
+                int tx, ty;
+                start_tile(*(u16 *)(l + 0x32) >> 4 & 63, *(u16 *)(l + 0x36) >> 4 & 63, taken, ntaken, &tx, &ty);
+                taken[ntaken++] = ty * 64 + tx;
+                sub_08012824(i, tx, ty);  // sets rec + 0x28
+            }
         }
         memcpy((void *)0x0203C000, cpu, sizeof(cpu));
     }

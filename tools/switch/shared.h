@@ -171,6 +171,9 @@ static void view_pass(void)
     vblank();
 }
 
+#define START_BYTE(a) R8(a)
+#include "../../src/ps2/start_tile.h"
+
 // ---- entering and leaving ----
 
 static int in_stage(void) { return sGba[0].G_iwram[0x46D10 - 0x40000] == 2 && sGba[0].G_iwram[0x45050 - 0x40000] == 9; }
@@ -190,14 +193,23 @@ static void try_enter(void)
         W8(0x04001680 + 0x70 + i, 0);
     for (i = 0; i < 4 * 0x70; i++)
         W8(0x04001710 + i, 0);
-    for (i = 4; i < sPlayers; i++) {  // their records and Links, a tile right of player (n - 4)'s
+    unsigned short taken[8];  // the tiles Links stand on
+    int ntaken = 0, tx, ty;
+    for (i = 0; i < 4; i++) {
+        u32 l = R32(0x04001000 + i * 0x90 + 0x28);
+        if (l)  // Entity x, y pixels at +0x32, +0x36
+            taken[ntaken++] = (R16(l + 0x36) >> 4 & 63) * 64 + (R16(l + 0x32) >> 4 & 63);
+    }
+    for (i = 4; i < sPlayers; i++) {  // their records and Links, on a free tile by player (n - 4)'s (start_tile.h)
         u32 rec = 0x04001000 + i * 0x90, src = rec - 4 * 0x90, l = R32(src + 0x28);
         if (!l)
             continue;
         for (n = 0; n < 0x90; n++)
             W8(rec + n, R8(src + n));
         W32(rec + 0x2C, 0);
-        call3(F_sub_08012824, i, (R16(l + 0x32) >> 4) + 1, R16(l + 0x36) >> 4);  // Entity x, y pixels
+        start_tile(R16(l + 0x32) >> 4 & 63, R16(l + 0x36) >> 4 & 63, taken, ntaken, &tx, &ty);
+        taken[ntaken++] = ty * 64 + tx;
+        call3(F_sub_08012824, i, tx, ty);
     }
     for (i = 1; i < sPlayers; i++) {
         struct Gba *g = &sGba[i];

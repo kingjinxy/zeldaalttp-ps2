@@ -2190,3 +2190,16 @@ hang or leaving the stage; every Link moved. One seed logged reads of 0xFFFFFFE0
 object and go on using it; probably the original's own, not checked on mGBA).
 **Left:** whether tile-right-of-player-(n-4) is inside a wall in other maps (only the first stage was reachable); keys
 for 5-8 arrive without the link's delay; their sprites and colours are still wrong; items, damage, room changes untested.
+
+## Step 98: start tiles for players 5-8 that can be reached (2026-12-03)
+
+**Measured first:** players 5-8's keys (step 97) reach the game 2 frames before players 1-4's (33 ms): a button held from
+one frame shows in the game's table that frame for 5-8, two frames later for 1-4 (the link's way). Not changed.
+`src/ps2/start_tile.h`, used by both ports: from player (n - 4)'s tile, a search over tiles whose collision byte is 0 in
+both map layers (+0x2004; the first stage's walls and pillars read 0x0F), nearest free one (at most 64 tiles looked at),
+else the partner's own tile. Before: always one tile to the right, wall or not.
+**Check:** `tools/switch/start_tile_test.c` (walls, an occupied tile, walled in); first stage: tiles 31, 33, 29, 35, as
+before, and all eight move. PS2 compiles; not run.
+**Open:** other maps untested (the script only reaches the first stage); pits and water read as open; Links 5-8 are only
+placed when the shared world starts, not by the game's own placing at later area changes (`sub_080128EC` places
+`gUnknown_03006C80.unk0` = 4 players), which may be another source of the stranded Links the user saw.

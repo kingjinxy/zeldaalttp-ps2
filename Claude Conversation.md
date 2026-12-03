@@ -29764,3 +29764,49 @@ All eight runs of 120,000 frames finished with no crashes and every Link moving,
 
 - tool `Bash`: Rebuild, document and commit
 
+## Claude
+
+The test found that **players 5–8 have never been controllable, on either port**. That's fixed on the Switch, along with a placement bug. It's committed as `9740dfe`, and the new `.nro` is in `build/switch/`.
+
+**I told you something wrong earlier:** I said controller *n* drives player *n*, and that ZL drives everyone. Neither was true for players 5–8, because the game's link only carries four players' buttons. The project notes listed this as unfinished and I missed it.
+
+**Fixed:**
+- **Input for players 5–8:** their buttons now go straight into the game on the Switch. **The PS2 port still lacks this.**
+- **Spawn positions:** my code for placing players 5–8 read the wrong values for their position. For example, player 5 was created far from player 1 instead of one tile to the right. The same mistake was in the PS2 code, and I fixed it there too; it compiles but hasn't been run.
+
+That spawn bug may well explain the inaccessible spots you saw. I can't confirm it for your maps, since my test only reaches the first stage. If a "one tile to the right" spot is inside a wall on some map, that still needs the wider work you described, which I've noted.
+
+**Stress test:** random movement and button presses with 2 to 8 players, 120,000 frames per run. There were no crashes or hangs and every Link moved. One run logged an invalid memory read that looks like a flaw in the original game, though I haven't checked it against mGBA.
+
+**Still not working or untested:**
+- Players 5–8 still show wrong colours and sprites.
+- Items, damage, deaths and room changes haven't been exercised.
+- Their input arrives slightly sooner than players 1–4's, which you might or might not notice.
+
+**Next options:**
+- **Start tiles that work on every map:** I'd read the room data, check each map's start positions for walls, and choose eight reachable tiles. This can be done on the PC without playing through the stages.
+- **Colours and sprites for players 5–8.**
+- **DSi music pause and fade tests**, the other item from my last list.
+
+I'd take the start tiles next, since you've seen that problem yourself. Which do you want?
+
+## User
+
+How much sooner does P5-8's input arrive compared to 1-4? Check into the start tiles
+
+## Claude
+
+I'll measure the delay rather than estimate it: press a button for players 1, 2 and 5 on the same frame and log when each shows up in the game's key table.
+
+- tool `Bash`: Measure input delay per player
+
+- tool `Bash`: Read the room-format tool and notes
+
+- tool `Bash`: Read the start-position code and run the tool
+
+- tool `Bash`: Dump the first stage's collision map
+
+- tool `Bash`: Add the reachable-tile search and test it
+
+- tool `Bash`: Unit-check the search, rebuild, document, commit
+
