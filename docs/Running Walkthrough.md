@@ -2012,3 +2012,15 @@ Also: after editing `rt.h`, every `code*.c` must be recompiled (the entity watch
 each with its own camera. The 2-player replay is unchanged against mGBA. **Speed on the PC:** 0.69 ms a frame with 8
 players over the whole run (game 0.26, drawing 0.43; the run includes the one-player menus). The stage replay barely moves
 player 1 and gives players 2-8 no input, so their movement is untested.
+
+## Step 84: first Switch build (2026-12-02)
+
+devkitPro installed by the user (the browser download; `wget` got a 403 from `apt.devkitpro.org`). `tools/switch/nx.h` is
+`boot.c`'s Switch side: each game in a thread of its own handed the turn by semaphores, two screens at 2x side by side,
+two controllers (ZR: controller 1 drives player 2), saves and a log in `sdmc:/switch/fourswords/`.
+`tools/switch/build.sh OUT` does everything from a `make compare` tree and writes `build/switch/fourswords.nro`;
+`OUT/port/port.gba` is the ROM image it reads on the SD card. Neither is ever committed.
+
+**Tried:** libnx's 64-bit types are `long`, `auto.h`'s `long long` (renamed around `<switch.h>`).
+**State:** it compiles and links; **not run on anything yet** (no emulator on the VM). The PC host after the change
+matches mGBA in the 8 frames compared (2 players, frames 1000-10000).

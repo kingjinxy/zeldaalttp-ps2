@@ -28498,3 +28498,155 @@ This matches your PS2 build's eight-player screen: each player has their own cam
 
 - tool `SendUserFile`: 
 
+## Claude
+
+**The shared world with eight players now runs in the translated game on the PC.** It's committed as `d32a69d`, `make compare` is OK, and I've sent the eight-screen picture. Each player has their own camera into the same room, as in your PS2 build.
+
+- **Stability:** the world becomes shared at frame 16,532 and holds to the end of the 26,000-frame run.
+- **Two players:** unchanged against mGBA, with 18 of 20 frames identical and the same two small differences as before.
+- **Speed on this PC:** 0.69 ms a frame with eight players, against 16.7 ms available. That average includes the single-player menus, and the Switch's processor is much slower.
+
+**Three mistakes of mine along the way**, each showing as the game's "communication error":
+- one memory address I hadn't updated after the arrays moved;
+- the link register read the wrong way;
+- player numbers 4–7 setting the link's error flag.
+
+**Something to check in the PS2 code:** the third mistake is the same expression the PS2 build uses (`src/ps2/io.c` and `link.c`). It does no harm there as far as I know, because the code that reads the register skips that path. I left it unchanged.
+
+**Not tested:** my input script barely moves player 1 and gives players 2–8 nothing, so movement, combat and rooms changing with eight players haven't been exercised.
+
+**What's left for a Switch version:**
+1. **The 3×3 grid and wide view.** The host draws each player's normal GBA screen; the grid in the picture was assembled afterwards.
+2. **devkitPro**, then Switch video, controllers and saves.
+3. **Sound**, which neither port has.
+
+**I'd go to the Switch next.** The main technical question is answered, and the real speed on the hardware matters more than the wide view. For that I need your OK to download the toolchain from `downloads.devkitpro.org`, or you can install devkitPro yourself. It would also help to know whether you have a Switch with custom firmware or want to test in an emulator.
+
+## User
+
+Does my distro support the pacman command?
+
+- tool `Bash`: Check the distro and available pacman packages
+
+## Claude
+
+**Yes, though it isn't installed.** You're on Debian 13 (trixie), x86_64, and Debian's own repositories have it as `pacman-package-manager` (version 7.0.0):
+
+```bash
+sudo apt install pacman-package-manager
+```
+
+Don't run `apt install pacman`: on Debian that's the Pac-Man style game.
+
+Installing it only gets you the tool. It still needs devkitPro's repositories and signing key before it can fetch the Switch toolchain, and those come from devkitPro's servers, not GitHub or Debian.
+
+From what I know, devkitPro's recommended route on Debian is their own installer script from `apt.devkitpro.org`. It sets up a `dkp-pacman` command with the repositories and key already configured, which is less fiddly than configuring Debian's `pacman` by hand. I haven't checked their current instructions, so confirm them on devkitPro's "Getting Started" wiki page.
+
+After either setup, the Switch tools are the `switch-dev` group:
+
+```bash
+sudo dkp-pacman -S switch-dev
+```
+
+(use `sudo pacman -S switch-dev` if you went the Debian route)
+
+You can run those yourself, since they need `sudo`. Or, if you OK devkitPro's sites, I can look up the current instructions and give you the exact commands.
+
+## User
+
+As far as I can tell, I can just follow instructions here:
+https://github.com/devkitPro/pacman/releases/tag/v6.0.2
+
+- tool `Bash`: Read the release notes on GitHub
+
+## Claude
+
+**Yes, follow the Debian section there.** That page confirms what I described. Its only attached file is the macOS installer, so ignore that download. For Debian, the release notes give a script that sets up devkitPro's package repository:
+
+```bash
+wget https://apt.devkitpro.org/install-devkitpro-pacman
+chmod +x ./install-devkitpro-pacman
+less ./install-devkitpro-pacman          # read it first, as they advise
+sudo ./install-devkitpro-pacman
+```
+
+Then install the Switch toolchain:
+
+```bash
+sudo dkp-pacman -S switch-dev
+```
+
+The `less` line is my addition. The script runs as root and adds a signing key and a package source, so it's worth a look.
+
+The release is from April 2023. If the script fails on trixie, devkitPro's wiki page for `devkitPro_pacman` should have the current steps.
+
+The tools are installed under `/opt/devkitpro`. The installer sets `DEVKITPRO` for new login sessions, so you may need to log out and back in. Tell me when it's installed and I'll check it, then build the two-player version for the Switch.
+
+## User
+
+What does the less line do?
+
+## Claude
+
+It opens the downloaded script in a text viewer so you can read it before running it. It doesn't run or change anything.
+
+Use the arrow keys or Space to scroll, `/word` to search, and `q` to quit. After you quit, run the `sudo` line if you're happy with what you saw.
+
+It's worth doing because that next command runs the script as root. Look for which signing key it downloads, which repository address it adds (it should be a devkitPro domain), and what it installs. You can also paste the script here and I'll go through it with you.
+
+## User
+
+I'm getting an error 403 when running the first part. Is it blocked from a VM?
+
+## Claude
+
+Probably not because it's a VM. A server usually can't tell that, since your traffic looks like any other from your network. A 403 means the server got the request and refused it. I believe devkitPro's site filters out some automated download tools, `wget` included, but I haven't confirmed that.
+
+**Try your browser** in the VM:
+
+1. Open `https://apt.devkitpro.org/install-devkitpro-pacman` and save the file.
+2. Then run:
+
+```bash
+cd ~/Downloads
+less ./install-devkitpro-pacman     # check it's a shell script, not an error page
+chmod +x ./install-devkitpro-pacman
+sudo ./install-devkitpro-pacman
+```
+
+If the browser gets a 403 too, the block is probably on your network address. A VPN on the host is one common cause. Check devkitPro's wiki page for `devkitPro_pacman` for a current method or note about it.
+
+The script may also hit the same refusal when it fetches the signing key and packages. If it does, paste me the output and the script, and we'll see which step fails. Don't work around a failed key download by turning off signature checks.
+
+## User
+
+Alright, it should be all set up now.
+
+## Claude
+
+I'll check the toolchain first.
+
+- tool `Bash`: Check the Switch toolchain and any emulator
+
+- tool `Bash`: Read the host parts to adapt and the libnx build flags
+
+- tool `Bash`: Write the Switch layer and build for PC and Switch
+
+- tool `Bash`: Rebuild everything, including the Switch program
+
+- tool `Bash`: Fix the name clash and finish the Switch build
+
+- tool `Bash`: Set DEVKITPRO and link the Switch program
+
+## Claude
+
+The Switch program built. The coroutine refactor changed the PC host too, so I'll check it still matches mGBA before committing.
+
+- tool `Bash`: Compare the refactored PC host with mGBA
+
+## Claude
+
+The PC host still matches mGBA in all eight frames compared. Now I'll put the ROM image next to the program, then document and commit.
+
+- tool `Bash`: Copy the ROM image, document and commit
+

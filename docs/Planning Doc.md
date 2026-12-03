@@ -444,6 +444,8 @@ It boots on the PC (walkthrough step 80): menus match mGBA pixel for pixel. Two 
 for 40,000 frames (step 81), 0.37 ms a frame on the PC. Next: translate the port's changed C (shared world, 8 players),
 then devkitPro.
 
+The shared world with 8 players runs in the PC host (step 83); a two-player `.nro` builds (step 84), not yet run.
+
 ## Open decisions
 - Decided (2026-11-16): automatic Thumb-to-C translation for the not-yet-decompiled functions, so Phase 3
   starts now; decomp replaces it function by function.

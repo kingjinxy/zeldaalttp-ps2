@@ -7,10 +7,19 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifndef __SWITCH__
 #include <ucontext.h>
+#endif
 #include <mgba/internal/gba/renderers/video-software.h>
 #undef ROR  // mGBA's, for the renderer headers; auto.h has its own
 #include "rt.h"
+#ifdef __SWITCH__
+#define u64 nx_u64  // libnx's 64-bit types are long, auto.h's long long
+#define s64 nx_s64
+#include <switch.h>
+#undef u64
+#undef s64
+#endif
 int ps2_view_w = 240, ps2_view_h = 160;  // the vendored renderer's view size (src/ps2/video.c)
 
 extern const struct Entry gEntries[];
@@ -26,14 +35,16 @@ static struct Gba {
     struct Cpu cpu;  // while another one runs
     struct GBAVideoSoftwareRenderer renderer;
     color_t pixels[256 * 160];
+#ifndef __SWITCH__
     ucontext_t ctx;
+#endif
+    int dirty;  // the EEPROM changed
     int nIn, in;
     u16 held;
     u32 inFrame[MAX_LINES];
     u16 inKeys[MAX_LINES];
 } sGba[8], *G = sGba;  // G: the running one
 static int sPlayers = 1, sGames = 1, sOneWorld, sPeek = -1, sShared, sHolder;
-static ucontext_t sMain;
 #define ewram G->G_ewram
 #define iwram G->G_iwram
 #define io G->G_io
@@ -46,13 +57,17 @@ static ucontext_t sMain;
 #define IO32(o) (*(u32 *)(io + (o)))
 
 static u32 sFrame, sFrames, sWild;
-static double sRenderTime, sStart;
+static double sRenderTime, sGameTime, sStart;
 
 static void die(const char *fmt, u32 v)
 {
     fprintf(stderr, "frame %u: ", sFrame);
     fprintf(stderr, fmt, v);
     fprintf(stderr, " (r0 %08x lr %08x sp %08x)\n", gCpu.r[0], gCpu.r[14], gCpu.r[13]);
+#ifdef __SWITCH__
+    fflush(stderr);
+    svcBreak(BreakReason_Panic, 0, 0);  // shortcut: from a game thread no screen of its own; the log has the reason
+#endif
     exit(1);
 }
 
@@ -123,6 +138,7 @@ static void dma_run(int n)
                     for (i = 0; i < 64; i++) {
                         u8 *b = &eeprom[addr + i / 8], m = 0x80 >> (i % 8);
                         *b = (rd16(src + 2 * (2 + abits + i)) & 1) ? (*b | m) : (*b & ~m);
+                        G->dirty = 1;
                     }
             }
         }
@@ -501,6 +517,8 @@ static int wanted(u32 n)
     return 0;
 }
 
+static void co_yield_(int i);
+
 static void frame(void)  // one VBlankIntrWait: this player's frame is done
 {
     static int lag[2];
@@ -514,7 +532,7 @@ static void frame(void)  // one VBlankIntrWait: this player's frame is done
     }
     vblank();
     G->cpu = gCpu;
-    swapcontext(&G->ctx, &sMain);
+    co_yield_(G - sGba);
     gCpu = G->cpu;
 }
 
@@ -597,6 +615,24 @@ static void link_exchange(void)
     }
 }
 
+static double now(void);
+#ifdef __SWITCH__
+#include "nx.h"
+#else
+static ucontext_t sMain;
+static void game(void);
+static void co_create(int i)
+{
+    getcontext(&sGba[i].ctx);
+    sGba[i].ctx.uc_stack.ss_size = 8 << 20;
+    sGba[i].ctx.uc_stack.ss_sp = malloc(sGba[i].ctx.uc_stack.ss_size);
+    sGba[i].ctx.uc_link = 0;
+    makecontext(&sGba[i].ctx, game, 0);
+}
+static void co_run(int i) { swapcontext(&sMain, &sGba[i].ctx); }
+static void co_yield_(int i) { swapcontext(&sGba[i].ctx, &sMain); }
+#endif
+
 static void game(void)  // a coroutine per player
 {
     gCpu = G->cpu;
@@ -624,7 +660,7 @@ static void run(void)  // main.c's loop
         if (sShared) {  // the world's frame in player 1's coroutine, then a view pass for each other player
             G = &sGba[0];
             sNDrawn = 0;
-            swapcontext(&sMain, &G->ctx);
+            co_run(0);
             draw(0);
             if (!in_stage()) {
                 sShared = 0;
@@ -647,13 +683,20 @@ static void run(void)  // main.c's loop
         } else {
             for (i = 0; i < sGames; i++) {  // one game frame each, drawn; then the link
                 G = &sGba[i];
-                swapcontext(&sMain, &G->ctx);
+                {
+                    double t = now();
+                    co_run(i);
+                    sGameTime += now() - t;
+                }
                 draw(i);
             }
             link_exchange();
             if (sOneWorld)
                 try_enter();
         }
+#ifdef __SWITCH__
+        nx_frame();
+#endif
         if (++sFrame >= sFrames) {
             double all = now() - sStart;
             printf("%u frames, %d players, in %.2f s: %.2f ms a frame (game %.2f, drawing %.2f)\n", sFrame, sPlayers, all,
@@ -800,6 +843,12 @@ int main(int argc, char **argv)
 {
     FILE *f;
     int i, p;
+#ifdef __SWITCH__
+    (void)argc, (void)argv, (void)f, (void)i;
+    sPlayers = 2, sFrames = 0xFFFFFFFFu;
+    if (!nx_start())
+        return 0;
+#else
     if (argc < 3) {
         fprintf(stderr, "usage: boot ROM FRAMES [--players 2] [--inputs F] [--inputs1 F] [--lag F] [--shot N,N] [--out DIR]\n");
         return 2;
@@ -831,6 +880,7 @@ int main(int argc, char **argv)
         } else
             return fprintf(stderr, "bad option %s %s\n", o, v), 2;
     }
+#endif
     set_handlers();
     sGames = sOneWorld ? 1 : sPlayers;
     {
@@ -858,12 +908,11 @@ int main(int argc, char **argv)
         G->renderer.d.cache = NULL;
         G->renderer.d.init(&G->renderer.d);
         G->cpu.r[13] = 0x03007F00;  // crt0's user stack
-        getcontext(&G->ctx);
-        G->ctx.uc_stack.ss_size = 8 << 20;
-        G->ctx.uc_stack.ss_sp = malloc(G->ctx.uc_stack.ss_size);
-        G->ctx.uc_link = 0;
-        makecontext(&G->ctx, game, 0);
+        co_create(p);
     }
+#ifdef __SWITCH__
+    saves(1);
+#endif
     sStart = now();
     run();
     return 0;
