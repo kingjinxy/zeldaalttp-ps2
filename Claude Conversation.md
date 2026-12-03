@@ -29531,3 +29531,42 @@ One thing to know now: **if you've copied any build made since this morning's au
 
 - tool `PushNotification`: 
 
+## Claude
+
+**The Switch build now has sound.** It's committed as `647e986` (`make compare` OK). Copy only `fourswords.nro` from [build/switch/](build/switch/) to the SD card. It hasn't been run on your console yet.
+
+- **Choosing the mix:** in the start menu, press X to switch between GBA and high quality. You can also press X during play to compare them directly.
+- **What you'll hear:** player 1's game, which in the shared world is the music and the world's sounds. Sounds that only another player's GBA would make are still missing.
+
+**A bug I introduced and have fixed:** since I switched the sound driver on this morning, the shared world would have hung on entering a stage. I hadn't rerun the eight-player test after that change. Now it passes again with two and eight players.
+
+**Possible issue to listen for:** in Eden, about 3% of frames lost their sound because the audio queue filled up, which would be heard as small clicks. I don't know yet whether the real console does this.
+
+**Please check on the console:**
+1. Does it sound right, with left and right correct?
+2. Any clicks, stutters or delay, especially in an eight-player stage?
+3. Which mix you prefer.
+4. Send `log.txt` afterwards. It records the audio queue problems and whether the earlier 45 fps with eight players is fixed.
+
+**After that, part 2: other players' sound effects.** Their sound drivers don't run in the shared world, so I need to find where their effects are triggered and pass them to player 1's driver.
+
+## User
+
+Could you look into implementing the DSi sound engine as an alternative?
+
+## Claude
+
+I'll do a first investigation: a small prototype player for the DSi's music format. It reads your ROM and renders the same nine songs as the earlier recordings, so you can compare them by ear before we commit to building it into the port.
+
+- tool `Write`: /home/alex/Documents/zeldaalttp-ps2/tools/dsi_music.py
+
+- tool `Bash`: Render the nine songs and compare with GBA
+
+- tool `Bash`: Re-render with the matching layout and compare
+
+- tool `Bash`: Measure the DSi instruments' real bandwidth
+
+- tool `Bash`: Document and commit the prototype
+
+- tool `SendUserFile`: 
+

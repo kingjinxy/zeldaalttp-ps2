@@ -2146,3 +2146,13 @@ for bit. Eden (muted, temporary 8-player replay build): shared stage reached, no
 and about 3% of frames' sound was dropped for a full queue (the emulator's consumption rate, or the correction being too
 small: see the console's log). Not run on the console.
 **Next (part 2):** other players' sound effects; their drivers don't run now.
+
+## Step 95: DSi sound, first investigation: a prototype player for its music (2026-12-03)
+
+`tools/dsi_music.py ROM OUT.wav SONG:SECONDS...` renders the DSi version's sequences (`SDAT`: SSEQ, SBNK, SWAR) from the
+user's own `reference/dsi/fsae.app`, in Python at 48 kHz. **Result:** songs 400-441 are the GBA's numbers; the nine
+jukebox songs line up with the GBA mix in time (offset 0.0-0.1 s) with pitch-class similarity 0.72-0.90 (433: 0.55, not
+looked into). The 32 instrument waves the music uses: median sample rate 32.7 kHz (GBA about 10.5 kHz), content up to a
+median 7.2 kHz (quartiles 4.1-13.9): richer for some instruments, not all. Not done in the prototype: vibrato (used, 14
+commands), reverb, whatever the DSi game's code adds; one instrument missing (bank 1, program 126, 5 notes across all
+songs). Not compared with a DSi or an emulator, so the prototype's own accuracy is unchecked. Sound effects not tried.
