@@ -29264,3 +29264,75 @@ With the corrected level, tones heard on their own are now within about 10% of m
 
 - tool `SendUserFile`: 
 
+## Claude
+
+**The tone and noise channels are in.** It's committed as `1d0fd77` (`make compare` OK). I've sent two recordings made from the same inputs: ours (`host2.wav`) and mGBA's (`fs.wav`).
+
+**Compared with mGBA:**
+- **Overall:** the pitch and loudness patterns match closely. The typical one-second stretch scores 0.99 out of 1, and the weaker stretches improved from about 0.84 to 0.91.
+- **Tones on their own:** their volume relative to the sampled instruments is within about 10% of mGBA's. My first guess was 1.7 times too quiet, and mGBA's source gave the right level.
+
+**What I haven't verified:**
+- **Individual channels:** I didn't check which of the four play in this run, so one could be wrong or silent without showing up in these numbers.
+- **Harshness:** high-pitched tones may sound slightly harsher or grainier than mGBA's, because I generate them without any smoothing.
+- **Startup volume:** ours is about a third louder overall than mGBA's recording. Nothing clips, and the final output level can be set when we add Switch output.
+
+Please listen to both. Tell me if any sound effect or instrument is still missing or noticeably different.
+
+**Next is Switch output**, so you can hear it on the console, with only player 1's music and everyone's sound effects. I'd do it in two parts:
+1. Player 1's complete sound on the Switch.
+2. Adding other players' sound effects. This needs more care, since only player 1's game runs the shared world, and I need to find out where the other players' effects get triggered.
+
+After that comes the optional high-quality mixer. Should I go ahead with part 1?
+
+## User
+
+Can we get things closer to mGBA, and would this be more or less accurate to a real GBA?
+
+## Claude
+
+**Yes, we can get closer to mGBA. Most of that would also move us closer to a real GBA, but not all of it.**
+
+| Difference | What to change | Closer to real hardware? |
+|---|---|---|
+| Overall volume (ours is louder) | Apply the GBA's mixing scale | Doesn't matter. Volume on a real unit depends on its knob and speaker. |
+| Final output precision | Combine the channels, then limit and round to the GBA's few output bits at its output rate | **Yes.** That's what the chip does, grit included. |
+| Tone channel behaviour | Check each of the four alone and fix pitch, timing and envelope differences | **Yes**, where mGBA matches hardware, which is likely for these basics. |
+| Converting to the output rate | Use smooth filtering like mGBA's | **Not necessarily.** The filter is the emulator's way of getting clean sound out of a PC, not something the GBA does. |
+| Timing around loading pauses | Fix how my host counts those frames | **Yes**, though it's hard to hear. |
+
+mGBA is a very good reference for the chip's digital behaviour, but it isn't a GBA. What you hear from real hardware is also shaped by its output circuit and its speaker or headphone stage, which neither mGBA nor our port models. Judging that would take a recording from a real GBA's headphone jack. If you have one and can record it, that would be the best reference, especially for tone and brightness.
+
+I haven't checked which output rate and precision this game selects. That's the first thing I'd look up.
+
+**I suggest offering three settings in the end:**
+1. **GBA:** the chip's own mixing and precision. This is the default and what we compare with mGBA.
+2. **High quality:** the 48 kHz full-precision mixer you asked about.
+3. **Handheld speaker** (only if you want it): GBA mode with a filter tuned from a real recording.
+
+For now, I'd do the output precision and the per-channel checks, since they improve accuracy by either measure. I'd leave the finer matching of mGBA's filtering, which mostly makes us sound like mGBA in particular. Want me to do those two before the Switch output?
+
+## User
+
+Yes
+
+## Claude
+
+First, which output rate and precision the game selects. I'll read the sound bias register while it runs.
+
+- tool `Bash`: Read the game's sound output settings
+
+- tool `Bash`: Add the output stage and compare each channel alone
+
+- tool `Bash`: Rerun the per-channel comparison
+
+- tool `Bash`: Compare noise averaged over time
+
+## Claude
+
+Averaged over time, noise matches well (0.969), so it was the randomness. Mine has a little less low rumble and slightly more high hiss. Now the full-mix comparison again, then commit.
+
+- tool `Bash`: Recheck the full mix, document and commit
+
+- tool `SendUserFile`: 
+

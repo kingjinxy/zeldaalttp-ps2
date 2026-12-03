@@ -2108,3 +2108,14 @@ against the sampled channels within 10% of mGBA's. **Tried:** a guessed level (t
 too quiet; mGBA's source gives 7680 against 32768.
 **Not checked:** each channel on its own (which of the four play in this run wasn't looked at); no band limiting.
 **User's request, after Switch output:** an optional high-quality mixer (48 kHz, full precision), switchable.
+
+## Step 92: audio: the chip's output stage, and each channel checked alone (2026-12-03)
+
+The game sets `SOUNDBIAS` 0x4200 (8-bit output at 65,536 Hz). `mixer.h` now adds all channels at that rate in the chip's
+units, limits to 10 bits and cuts to 8, as the hardware does (mGBA limits but doesn't cut), then averages down to 48 kHz
+for the file, at mGBA's 16-bit scale (48 a unit; 64 before, the third too loud of step 91). `--mute MASK` in `boot` and
+`mgba_run` (bits 0-3 the tone and noise channels, 4-5 sampled A and B).
+**Result, each channel alone** (spectrograms to frame 3900): all six sound; level mGBA/ours 0.94-1.01, noise 0.87;
+similarity 0.95-0.99, noise 0.79 per half second (what two different noise signals of one colour score) and 0.97 averaged
+over time (ours a little weaker below 2 kHz: mGBA/ours 1.27-1.35; probably its filtering, not checked).
+**Not checked:** against a real GBA (the user may record one later; the output circuit and speaker aren't modelled).

@@ -13,28 +13,42 @@
 static FILE *sWav;
 static u32 sWavSamples;
 
-// This frame's sound at 48 kHz to --wav, 16-bit stereo: the mixed samples, each held until the next as the hardware
-// does, plus the tone and noise channels
+// This frame's sound to --wav (48 kHz, 16-bit stereo), through the chip's output stage: at the rate SOUNDBIAS selects
+// (the game: 65536 Hz) the sampled channels (each sample held until the next; A to the right and B to the left, as the
+// game sets SOUNDCNT_H) and the tone and noise channels are added, limited to the 10-bit range and cut to the selected
+// precision (the game: 8 bits). Then down to 48 kHz by averaging each output sample's span (not the hardware's: only
+// the file's rate). The scale to 16 bits is mGBA's (48 a unit).
 static void mix_out(u32 buf, u32 info, u32 n)
 {
-    static u32 acc;  // output samples owed: the frame lasts 280896 / 16777216 s
-    u32 i, count;
+    static u32 owed, acc;
+    static int sumL, sumR, count;
+    u32 res = IO16(0x88) >> 14, hw, i, step = 2u << res;
+    int full = IO16(0x82) >> 2 & 3;  // bit 0: A at 100 % (else 50 %), bit 1: B
     (void)info;
     if (!sWav || G != sGba)
         return;
-    acc += 280896u * (RATE / 16);
-    count = acc / (16777216u / 16);
-    acc %= 16777216u / 16;
-    for (i = 0; i < count; i++) {
-        u32 k = i * n / count;
-        int r = (signed char)R8(buf + k) * 256, l = (signed char)R8(buf + LEFT + k) * 256;
-        short s[2];
+    sHwRate = 32768u << res;
+    owed += 280896u * (sHwRate / 64);  // the frame lasts 280896 / 16777216 s
+    hw = owed / (16777216u / 64);
+    owed %= 16777216u / 64;
+    for (i = 0; i < hw; i++) {
+        u32 k = i * n / hw;
+        int r = (sMute & 16) ? 0 : (signed char)R8(buf + k) * (full & 1 ? 4 : 2);
+        int l = (sMute & 32) ? 0 : (signed char)R8(buf + LEFT + k) * (full & 2 ? 4 : 2);
         psg_sample(&l, &r);
-        s[0] = l > 32767 ? 32767 : l < -32768 ? -32768 : l;
-        s[1] = r > 32767 ? 32767 : r < -32768 ? -32768 : r;
-        fwrite(s, 4, 1, sWav);
+        l = l > 511 ? 511 : l < -512 ? -512 : l;
+        r = r > 511 ? 511 : r < -512 ? -512 : r;
+        sumL += l & -(int)step, sumR += r & -(int)step, count++;
+        for (acc += RATE; acc >= sHwRate; acc -= sHwRate) {
+            short s[2];
+            if (!count)
+                break;
+            s[0] = sumL * 48 / count, s[1] = sumR * 48 / count;
+            fwrite(s, 4, 1, sWav);
+            sWavSamples++;
+            sumL = sumR = count = 0;
+        }
     }
-    sWavSamples += count;
 }
 #endif
 

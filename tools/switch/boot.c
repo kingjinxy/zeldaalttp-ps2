@@ -887,6 +887,8 @@ int main(int argc, char **argv)
         else if (!strcmp(o, "--wav")) {
             if (!(sWav = fopen(v, "wb")) || fseek(sWav, 44, SEEK_SET))
                 return perror(v), 1;
+        } else if (!strcmp(o, "--mute")) {
+            sMute = strtoul(v, 0, 0);
         } else if (!strcmp(o, "--out"))
             sOut = v;
         else if (!strcmp(o, "--players"))

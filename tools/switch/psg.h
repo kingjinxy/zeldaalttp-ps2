@@ -4,7 +4,9 @@
 // shortcut: each output sample is the channel's level at that instant (no band limiting), so high notes alias; filter or
 // oversample if that's audible. Register behaviour covered: what the driver uses (trigger, envelope, length, sweep, wave
 // banks); the hardware's quirks aren't.
-#define RATE 48000
+#define RATE 48000  // --wav's rate
+static u32 sHwRate = 32768;  // the chip's output rate (SOUNDBIAS), at which the channels are generated
+static u32 sMute;            // --mute: bits 0-3 the tone and noise channels, 4 and 5 sampled channels A and B
 
 static struct {
     int on, vol, envTimer, length;
@@ -78,8 +80,8 @@ static void psg_clock(void)  // 512 Hz: length at 256 Hz, sweep at 128 Hz, envel
         }
 }
 
-// one output sample, added to *left and *right in the output's 16-bit scale, where a sampled channel at full volume
-// swings +-32768: a tone channel then swings +-7680 (mGBA's gb/audio.c and gba/audio.c: 240 against 1024)
+// one sample at sHwRate, added to *left and *right in the chip's units: a sampled channel at full volume is s8 * 4
+// (swings 1024), a tone channel at full volume swings 240 (mGBA's gb/audio.c and gba/audio.c)
 static void psg_sample(int *left, int *right)
 {
     static u32 clock;
@@ -87,17 +89,17 @@ static void psg_sample(int *left, int *right)
     int c, v[4] = { 0 }, l = 0, r = 0, cntL = reg(0x80), ratio = reg(0x82) & 3;
     if (!(reg(0x84) & 0x80))
         return;
-    for (clock += 512; clock >= RATE; clock -= RATE)
+    for (clock += 512; clock >= sHwRate; clock -= sHwRate)
         psg_clock();
     for (c = 0; c < 2; c++) {
         u32 f = c ? reg(0x6C) & 0x7FF : (reg(0x60) & 0x70) ? (u32)sSweepFreq : reg(0x64) & 0x7FF;
-        sPsg[c].phase += (u32)((131072ull * 8 << 16) / ((2048 - f) * RATE));
+        sPsg[c].phase += (u32)((131072ull * 8 << 16) / ((2048 - f) * sHwRate));
         if (sPsg[c].on)
             v[c] = (duty[reg(c ? 0x68 : 0x62) >> 6 & 3] >> (sPsg[c].phase >> 16 & 7) & 1) ? sPsg[c].vol : -sPsg[c].vol;
     }
     if (sPsg[2].on && (reg(0x70) & 0x80)) {
         u32 pos, nib, cnt = reg(0x72);
-        sPsg[2].phase += (u32)((2097152ull << 16) / ((2048 - (reg(0x74) & 0x7FF)) * RATE));
+        sPsg[2].phase += (u32)((2097152ull << 16) / ((2048 - (reg(0x74) & 0x7FF)) * sHwRate));
         pos = (sPsg[2].phase >> 16) & ((reg(0x70) & 0x20) ? 63 : 31);
         nib = sWave[(reg(0x70) >> 6 ^ pos >> 5) & 1][(pos & 31) / 2];
         nib = pos & 1 ? nib & 15 : nib >> 4;
@@ -106,7 +108,7 @@ static void psg_sample(int *left, int *right)
     if (sPsg[3].on) {
         u32 n = reg(0x7C), div = n & 7, hz = (div ? 524288 / div : 1048576) >> ((n >> 4 & 15) + 1);
         static u32 acc;
-        for (acc += hz; acc >= RATE; acc -= RATE) {
+        for (acc += hz; acc >= sHwRate; acc -= sHwRate) {
             u32 bit = (sPsg[3].lfsr ^ sPsg[3].lfsr >> 1) & 1;
             sPsg[3].lfsr = sPsg[3].lfsr >> 1 | bit << 14;
             if (n & 8)
@@ -115,12 +117,14 @@ static void psg_sample(int *left, int *right)
         v[3] = (sPsg[3].lfsr & 1) ? -sPsg[3].vol : sPsg[3].vol;
     }
     for (c = 0; c < 4; c++) {
+        if (sMute >> c & 1)
+            v[c] = 0;
         if (cntL >> (8 + c) & 1)
             r += v[c];
         if (cntL >> (12 + c) & 1)
             l += v[c];
     }
-    // 15 -> 7680, times the master volume (1-8 of 8) and the 25/50/100 % setting
-    *right += r * 7680 / 15 * ((cntL & 7) + 1) / 8 >> (ratio == 0 ? 2 : ratio == 1 ? 1 : 0);
-    *left += l * 7680 / 15 * ((cntL >> 4 & 7) + 1) / 8 >> (ratio == 0 ? 2 : ratio == 1 ? 1 : 0);
+    // 15 -> +-120, times the master volume (1-8 of 8) and the 25/50/100 % setting
+    *right += r * 8 * ((cntL & 7) + 1) / 8 >> (ratio == 0 ? 2 : ratio == 1 ? 1 : 0);
+    *left += l * 8 * ((cntL >> 4 & 7) + 1) / 8 >> (ratio == 0 ? 2 : ratio == 1 ? 1 : 0);
 }

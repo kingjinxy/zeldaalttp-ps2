@@ -627,6 +627,7 @@ static void perPlayerFrame(int id, struct mCore *core, unsigned frame) {
 // are filled in at exit)
 static FILE *wavFile;
 static uint32_t wavSamples;
+static unsigned wavMute;  // --mute MASK: bits 0-3 the tone and noise channels, 4 and 5 sampled channels A and B
 
 static void wavHeader(void) {
 	uint32_t bytes = wavSamples * 4;
@@ -1005,6 +1006,7 @@ int main(int argc, char **argv) {
 		else if (!strncmp(o, "--inputs", 8) && o[8] >= '0' && o[8] <= '3' && !o[9]) scripts[o[8] - '0'] = loadScript(v);
 		else if (!strncmp(o, "--save", 6) && o[6] >= '0' && o[6] <= '3' && !o[7]) saves[o[6] - '0'] = v;
 		else if (!strcmp(o, "--shot")) shots = v;
+		else if (!strcmp(o, "--mute")) wavMute = strtoul(v, NULL, 0);
 		else if (!strcmp(o, "--wav")) {
 			if (!(wavFile = fopen(v, "wb"))) { perror(v); return 1; }
 			wavHeader();
@@ -1130,6 +1132,10 @@ int main(int argc, char **argv) {
 			core->setAudioBufferSize(core, 4096);
 			blip_set_rates(core->getAudioChannel(core, 0), core->frequency(core), 32768);
 			blip_set_rates(core->getAudioChannel(core, 1), core->frequency(core), 32768);
+			struct GBA *g = core->board;
+			for (int c = 0; c < 4; c++) g->audio.psg.forceDisableCh[c] = wavMute >> c & 1;
+			g->audio.forceDisableChA = wavMute >> 4 & 1;
+			g->audio.forceDisableChB = wavMute >> 5 & 1;
 		}
 		if (nplayers > 1) {
 			// After the reset, which unloads the SIO driver; in player order, so node ids equal player numbers.
