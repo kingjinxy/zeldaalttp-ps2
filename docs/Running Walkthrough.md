@@ -2220,3 +2220,20 @@ The Switch program now checks that `port.gba` on the card is the one its code wa
 build time) and says so if not; `nro.sh` copies the matching `port.gba` next to the `.nro`. Step 99 changed `port.gba`,
 so both files must be copied. In Eden the program starts and runs; neither the check's message nor its passing was
 observed (no picture or early log there).
+
+## Step 100: pause for eight, a Quit regression, the controller screen (2026-12-03)
+
+- **Quit was broken since the input hook** (step 99): the pause menu told the other GBAs "quit" by holding all four
+  directions in the pauser's sent keys, which PORT_KEYS replaces with real buttons. The shared world now takes the
+  choice from the pauser's own cursor byte (`sub_0802DB24`).
+- **Pause for players 5-8** needed four things: the Start query (`sub_0803781C`), the menu opener (`sub_0802D9A8`:
+  `gUnknown_03006C80.unk0` is 4 with eight players), the pauser number masked with 7 not 3 (`DB24`, `DC2C`), and the
+  "menu open" bit 0x400, which the link only carries for players 1-4 (PORT_KEYS takes theirs from `gUnknown_02000010`).
+- Tripped on: `MAX_PLAYERS` is 8 only for PS2; C replacing asm functions must be under `#ifdef NONMATCHING` or the PS2
+  link has two definitions; `make NONMATCHING=1 AUTO_C=1 objects` leaves objects that `portrom.py` can't link
+  (`touch src/*.c src/lttp/*.c; make compare` restores them).
+- Tested on the PC host: players 1, 5 and 8 of 8 pause, Continue resumes, Quit leaves the stage (`--inputs1..7`).
+- Switch log: players, stage or menus, late frames, longest frame; sound gaps per 10 s instead of totals.
+- Switch start screen: A opens the system controller screen (hidLaShowControllerSupport); the typed player count stays
+  for testing (Y). Compiles; not run on a Switch.
+- State: Switch and PS2 build, `make compare` OK; PS2 not run.

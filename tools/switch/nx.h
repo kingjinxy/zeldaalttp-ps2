@@ -1,4 +1,4 @@
-// The Switch's side of boot.c (devkitA64 + libnx; included by boot.c): a start menu for the player count (2-8; shared
+// The Switch's side of boot.c (devkitA64 + libnx; included by boot.c): the controller screen for the players (2-8; shared
 // world, as the PS2 build: player 1 works the menus, each player has a view in a stage), controllers, saves and a log
 // under sdmc:/switch/fourswords/. The ROM image there is portrom.py's port.gba, the user's own.
 // Controller n is player n. For one person: holding ZR makes controller 1 drive player 2 instead, and holding ZL makes
@@ -227,8 +227,9 @@ static void present(void *arg)
 
 static void nx_frame(void)  // after each frame: the screens, then the keys for the next one
 {
-    static u64 tick;
-    static double game0, draw0, out0;
+    static u64 tick, last;
+    static double game0, draw0, out0, worst;
+    static int late, under0, drop0;
     int i;
     u64 b0;
     if (!appletMainLoop()) {
@@ -241,6 +242,14 @@ static void nx_frame(void)  // after each frame: the screens, then the keys for 
     memcpy(sFront, sShown, sPlayers * sizeof sShown[0]);
     sFrontShared = sShared;
     semaphoreSignal(&sPresent);
+    {  // the time from one frame to the next: late if it missed the display's
+        u64 t = armGetSystemTick();
+        double ms = last ? (t - last) * 1000.0 / armGetSystemTickFreq() : 0;
+        late += ms > 1000.0 / 60 * 1.5;
+        if (ms > worst)
+            worst = ms;
+        last = t;
+    }
     audio_frame();
     for (i = 0; i < sPlayers; i++)
         padUpdate(&sPads[i]);
@@ -256,28 +265,49 @@ static void nx_frame(void)  // after each frame: the screens, then the keys for 
                        (b0 & HidNpadButton_ZL || (i == 1 && b0 & HidNpadButton_ZR) ? keys(b0) : 0);
     saves(0);
     if (sFrame % 600 == 599) {  // the frame cost, without the wait for the display
-        double all = now() - sStart, drawn = sRenderTime;
+        double drawn = sRenderTime, shown = sPresentTime;
         u64 t = armGetSystemTick();
-        double shown = sPresentTime;
-        fprintf(stderr, "frame %u: %.1f frames a second, drawing %.2f ms a frame, game %.2f ms, screen output %.2f ms\n",
-                sFrame + 1, tick ? 600.0 * armGetSystemTickFreq() / (t - tick) : 0.0, (drawn - draw0) * 1000 / 600,
+        fprintf(stderr, "frame %u: %d players, %s, %.1f frames a second, %d late, longest %.1f ms\n", sFrame + 1, sPlayers,
+                sShared ? "in a stage" : "menus", tick ? 600.0 * armGetSystemTickFreq() / (t - tick) : 0.0, late, worst);
+        fprintf(stderr, "  a frame: drawing %.2f ms, game %.2f ms, screen output %.2f ms\n", (drawn - draw0) * 1000 / 600,
                 (sGameTime - game0) * 1000 / 600, (shown - out0) * 1000 / 600);
-        out0 = shown;
-        fprintf(stderr, "  sound %s: queue ran empty %d times, %d frames dropped\n", sound_name(), sUnderruns, sDropped);
-        (void)all;
+        fprintf(stderr, "  sound %s: queue ran empty %d times, %d frames dropped\n", sound_name(), sUnderruns - under0,
+                sDropped - drop0);
+        out0 = shown, late = 0, worst = 0, under0 = sUnderruns, drop0 = sDropped;
         tick = t, draw0 = drawn, game0 = sGameTime;
         fflush(stderr);
     }
 }
 
-// shortcut: a text menu; later the Switch's controller applet (hidLaShowControllerSupport) chooses the players
+// The Switch's own controller screen: everyone presses L+R, and the players are the controllers that joined (2 at
+// least: with one, ZR and ZL drive the others). 0: cancelled.
+static int choose_controllers(void)
+{
+    HidLaControllerSupportArg arg;
+    HidLaControllerSupportResultInfo info;
+    Result r;
+    hidLaCreateControllerSupportArg(&arg);
+    arg.hdr.player_count_min = 1;
+    arg.hdr.player_count_max = 8;
+    arg.hdr.enable_take_over_connection = 0;  // everyone joins afresh, so the screen always appears
+    r = hidLaShowControllerSupport(&info, &arg);
+    if (R_FAILED(r)) {
+        fprintf(stderr, "controller screen: 0x%x\n", r);
+        return 0;
+    }
+    return info.player_count < 2 ? 2 : info.player_count;
+}
+
+// shortcut: a text screen in front of it, for the sound choice and for testing with a set count (handheld too, which
+// the controller screen doesn't allow for several players)
 static int menu(void)  // the player count, 0: quit
 {
     PadState pad;
-    int n = 2;
+    int n = 2, chosen = 0;
+    const char *note = "";
+    padInitializeAny(&pad);
     consoleInit(NULL);
-    padInitializeDefault(&pad);
-    while (appletMainLoop()) {
+    while (!chosen && appletMainLoop()) {
         u64 down;
         padUpdate(&pad);
         down = padGetButtonsDown(&pad);
@@ -287,19 +317,25 @@ static int menu(void)  // the player count, 0: quit
             n = n == 8 ? 2 : n + 1;
         if (down & (HidNpadButton_AnyDown | HidNpadButton_AnyLeft))
             n = n == 2 ? 8 : n - 1;
-        if (down & (HidNpadButton_A | HidNpadButton_Plus))
-            break;
-        printf("\x1b[2J\x1b[3;3HFour Swords port - debug menu\x1b[6;3HPlayers: < %d >"
-               "\x1b[8;3HSound: %s"
-               "\x1b[10;3HD-pad: players    X: sound (also while playing)    A: start"
-               "\x1b[12;3HOne controller: hold ZR to drive player 2, ZL to drive everyone.",
-               n, sound_name());
+        if (down & HidNpadButton_Y)
+            chosen = n;
+        if (down & (HidNpadButton_A | HidNpadButton_Plus)) {
+            consoleExit(NULL);
+            if (!(chosen = choose_controllers()))
+                note = "The controller screen was closed or failed (see log.txt).";
+            consoleInit(NULL);
+        }
+        printf("\x1b[2J\x1b[3;3HFour Swords port"
+               "\x1b[6;3HA: choose controllers and start"
+               "\x1b[8;3HX: sound: %s (also while playing)"
+               "\x1b[11;3HTesting: D-pad sets players < %d >, Y starts with them."
+               "\x1b[12;3HOne controller: hold ZR to drive player 2, ZL to drive everyone."
+               "\x1b[14;3H%s",
+               sound_name(), n, note);
         consoleUpdate(NULL);
     }
-    if (!appletMainLoop())
-        n = 0;
     consoleExit(NULL);
-    return n;
+    return chosen;
 }
 
 static int nx_start(void)  // the folder, log, ROM, screen and controllers; 0: no ROM
