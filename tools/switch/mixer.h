@@ -8,20 +8,33 @@
 #ifdef MIXER_ONLY  // the replay checker (rt.c): no output
 #define mix_out(buf, info, n) ((void)0)
 #else
-static FILE *sWav;
-static u32 sWavSamples, sWavRate;
+#include "psg.h"
 
-static void mix_out(u32 buf, u32 info, u32 n)  // this frame's samples to --wav, 16-bit stereo
+static FILE *sWav;
+static u32 sWavSamples;
+
+// This frame's sound at 48 kHz to --wav, 16-bit stereo: the mixed samples, each held until the next as the hardware
+// does, plus the tone and noise channels
+static void mix_out(u32 buf, u32 info, u32 n)
 {
-    u32 i;
+    static u32 acc;  // output samples owed: the frame lasts 280896 / 16777216 s
+    u32 i, count;
+    (void)info;
     if (!sWav || G != sGba)
         return;
-    sWavRate = R32(info + 0x14);
-    for (i = 0; i < n; i++) {
-        short s[2] = { (short)((signed char)R8(buf + LEFT + i) * 256), (short)((signed char)R8(buf + i) * 256) };
+    acc += 280896u * (RATE / 16);
+    count = acc / (16777216u / 16);
+    acc %= 16777216u / 16;
+    for (i = 0; i < count; i++) {
+        u32 k = i * n / count;
+        int r = (signed char)R8(buf + k) * 256, l = (signed char)R8(buf + LEFT + k) * 256;
+        short s[2];
+        psg_sample(&l, &r);
+        s[0] = l > 32767 ? 32767 : l < -32768 ? -32768 : l;
+        s[1] = r > 32767 ? 32767 : r < -32768 ? -32768 : r;
         fwrite(s, 4, 1, sWav);
     }
-    sWavSamples += n;
+    sWavSamples += count;
 }
 #endif
 

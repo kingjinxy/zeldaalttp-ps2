@@ -29182,3 +29182,85 @@ The 254 failures compare the function's return value, but this function doesn't 
 
 - tool `Bash`: Clean up, record audio, document and commit
 
+- tool `SendUserFile`: 
+
+## Claude
+
+**The sample mixer is written in C and matches mGBA exactly.** It's committed as `95f6fb0` (`make compare` OK), and I've sent you a recording to listen to. It's the first sound from the translated game: 66 seconds from startup through the menus.
+
+**How it was checked:** I recorded the sound driver's calls in mGBA and replayed each through my code from identical memory. All 985 calls match byte for byte, 581 of them with notes playing, covering loops, resampling and reverb. Two features never came up in those calls, so they're untested: notes that fade in, and the driver's echo effect.
+
+Comparing the whole running game, the sound matches exactly in many places but runs a few frames early or late around loading pauses. The replay shows that's timing in my host, not the mixer.
+
+**What you'll hear, and what's missing:**
+- **Sampled instruments only:** the GBA's tone and noise channels aren't there yet, so some sounds will be missing or thin.
+- **Low fidelity is expected:** the game mixes at 10.5 kHz in 8 bits. I've written it out without the filtering the real hardware or mGBA applies, so it may sound harsher than you remember.
+- **Possible small glitches:** I haven't modelled exactly when the hardware plays each block, so listen for stutters or clicks.
+
+Please tell me whether it sounds like the right music, with left and right correct.
+
+**Next:**
+1. **Tone and noise channels.** I'd borrow mGBA's audio code for these, as we did with its graphics renderer.
+2. **Switch output.** This is what you'd actually hear on the console. It includes the shared-world rule: only player 1's music, with everyone's sound effects.
+
+I could also do Switch output first, so you can hear the sampled sound on the console sooner. Which would you prefer?
+
+## User
+
+It does sound mostly right, but it is definitely missing tone and noise channels. Is there a way we can provide an option for higher quality audio mixing?
+
+## Claude
+
+Yes, and having the mixer in C makes it practical. The original mixer would keep running, because the game depends on the channel state it updates, and its output stays our reference against mGBA. A second, high-quality mixer would read the same notes and produce what you hear.
+
+| | Original | High quality |
+|---|---|---|
+| Output rate | 10.5 kHz | 48 kHz, the Switch's native rate |
+| Mixing precision | 8-bit, wraps around on overflow | 32-bit, limited only at the end |
+| Volume steps | Once per frame, in jumps | Smoothed across the frame |
+| Resampling | Linear interpolation to 10.5 kHz | Better interpolation, straight to 48 kHz |
+| Reverb | Computed on the 8-bit buffer | Same effect at full precision |
+
+**What to expect:** less hiss and grit, and cleaner high notes. It can't add detail that isn't in the game's instruments, which are themselves 8-bit samples at low rates. Better interpolation may also sound muffled to some ears, since part of the GBA's brightness is distortion. That's why it should be an option you can compare, not a replacement.
+
+It also helps the shared world: mixing up to eight players' sound effects with the music in 8 bits would overflow easily.
+
+**Suggested order:**
+1. **Tone and noise channels**, since you can hear they're missing. We'd generate them at 48 kHz, so they work with either setting.
+2. **Switch output** with the original mixing.
+3. **High-quality mixer**, switchable in the debug menu, and perhaps with a button during play so you can compare directly.
+
+For the quality option, I'd check that it plays the same notes at the same times and volumes as the original. Whether it sounds better would be your call by ear.
+
+Shall I start on the tone and noise channels?
+
+## User
+
+Yes
+
+## Claude
+
+I'm writing the tone and noise channels as our own small synthesizer. I'd suggested borrowing mGBA's audio code, but it's tied to mGBA's internal event timing, so reproducing the four channels directly is simpler. The host will watch the game's writes to the sound registers (note starts, volume, pitch, wave table) and generate everything at 48 kHz, with the sampled channels mixed in as before.
+
+- tool `Bash`: Add the tone and noise synthesizer and build
+
+- tool `Bash`: Compare spectrograms with mGBA
+
+- tool `Bash`: Check the tone channels' level on their own
+
+- tool `Bash`: Compare moments where only tones play
+
+- tool `Bash`: Read how mGBA scales the channels
+
+- tool `Bash`: Confirm the tone channels' scaling
+
+- tool `Bash`: Fix the tone level and remeasure
+
+## Claude
+
+With the corrected level, tones heard on their own are now within about 10% of mGBA's balance against the sampled channels (0.67 against 0.74), and nothing clips. I'll record it and commit.
+
+- tool `Bash`: Document and commit the tone channels
+
+- tool `SendUserFile`: 
+

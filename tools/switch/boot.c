@@ -114,6 +114,8 @@ void *tr_ptr(u32 a, int write)
     return mem(a);
 }
 
+static void psg_write(u32 o, u32 size);
+
 // ---- DMA and EEPROM (io.c) -------------------------------------------------------------------------------------------
 
 static u16 rd16(u32 a) { return *(u16 *)mem(a); }
@@ -185,6 +187,8 @@ void tr_write(u32 a, u32 v, int size)
     if (o < 0x400) {
         if (o <= 0x203 && o + size > 0x202)  // IF: writing 1 clears the bit
             IO16(0x202) = oldIF & ~IO16(0x202);
+        if (o + size > 0x60 && o < 0xA0 && G == sGba)
+            psg_write(o, size);
         dma_check(0);
     }
 }
@@ -711,7 +715,7 @@ static void run(void)  // main.c's loop
         if (++sFrame >= sFrames) {
             if (sWav) {  // the header, now the length is known
                 u32 bytes = sWavSamples * 4;
-                u32 h[11] = { 0x46464952, 36 + bytes, 0x45564157, 0x20746D66, 16, 0x00020001, sWavRate, sWavRate * 4,
+                u32 h[11] = { 0x46464952, 36 + bytes, 0x45564157, 0x20746D66, 16, 0x00020001, 48000, 48000 * 4,
                               0x00100004, 0x61746164, bytes };
                 rewind(sWav);
                 fwrite(h, sizeof h, 1, sWav);

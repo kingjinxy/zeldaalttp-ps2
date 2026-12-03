@@ -2096,3 +2096,15 @@ Comparing the whole game's buffers: exact at many frames, off around loading pau
 ahead of or behind mGBA's (not the mixer, per the replay). Captures from frames 1700 and 3000 recorded no calls (not
 looked into).
 **Not yet:** the tone and noise channels, the output's timing (the driver's 9-block ring), Switch audio.
+
+## Step 91: audio, step 4: the tone and noise channels (2026-12-03)
+
+`tools/switch/psg.h`: the four Game Boy style channels, driven by the game's register writes (`tr_write`), generated at
+48 kHz and added to the sampled channels (each held until the next, as the hardware does). `boot --wav` is now 48 kHz.
+Written rather than borrowed from mGBA, whose version hangs on its event timing.
+**Check against mGBA** (spectrograms, 2-player run to frame 3900; 1 s pieces, aligned within 3 s): similarity median 0.987,
+worst tenth 0.82-0.87 before, 0.91 after. Moments with tones alone (6 quarter seconds): similarity 0.96; their level
+against the sampled channels within 10% of mGBA's. **Tried:** a guessed level (tones 4:1 under the samples) was 1.7 times
+too quiet; mGBA's source gives 7680 against 32768.
+**Not checked:** each channel on its own (which of the four play in this run wasn't looked at); no band limiting.
+**User's request, after Switch output:** an optional high-quality mixer (48 kHz, full precision), switchable.
