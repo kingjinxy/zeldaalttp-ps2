@@ -13,6 +13,7 @@
 #include "psg.h"
 
 #include "hq.h"
+#include "dsi.h"
 #define HQ_CHANNEL(...) do { if (sHQ && P1_SOUND) hq_channel(__VA_ARGS__); } while (0)
 #define HQ_BEGIN(info) do { if (sHQ && P1_SOUND) hq_begin(info); } while (0)
 
@@ -56,6 +57,8 @@ static void hq_out(void)
         // the hardware's scale: a sampled channel's s8 * 4, times 48 (as mix_out)
         v[0] = (((sMute & 32) ? 0 : sHqRing[sHqAt][1][i] * ((IO16(0x82) & 8) ? 4 : 2)) + l / 4.0f) * 48;
         v[1] = (((sMute & 16) ? 0 : sHqRing[sHqAt][0][i] * ((IO16(0x82) & 4) ? 4 : 2)) + r / 4.0f) * 48;
+        if (sDsi)
+            dsi_next(&v[0], &v[1]);
         for (k = 0; k < 2; k++)
             s[k] = v[k] > 32767 ? 32767 : v[k] < -32768 ? -32768 : v[k];
         emit(s);
@@ -161,6 +164,10 @@ apply:
     W8(ch + 10, volR);
     W8(ch + 11, volL);
     volR &= 0xFF, volL &= 0xFF;
+#ifndef MIXER_ONLY
+    if (G == sGba && sHolder == 0 && dsi_owns(ch))
+        volR = volL = 0;  // the DSi player plays this song
+#endif
     if (status & 0x10) {
         u32 start = R32(wav + 8);
         loopPtr = wav + 16 + start;
@@ -249,6 +256,17 @@ static void sound_mix(void)
             W8(buf + LEFT + i, 0);
         }
     }
+#ifndef MIXER_ONLY
+    if (sDsi && P1_SOUND) {
+        u32 cgb = R32(info + 0x1C);
+        int c;
+        dsi_follow();
+        sCgbMute = 0;  // and its tone channels
+        for (c = 0; c < 4; c++)
+            if (cgb && dsi_owns(cgb + 0x40 * c))
+                sCgbMute |= 1 << c;
+    }
+#endif
     HQ_BEGIN(info);
     for (i = 0; i < R8(info + 6); i++)
         mix_channel(info, info + 0x50 + 0x40 * i, buf, n);

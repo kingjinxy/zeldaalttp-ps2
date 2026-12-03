@@ -898,6 +898,10 @@ int main(int argc, char **argv)
             if (!(sWav = fopen(v, "wb")) || fseek(sWav, 44, SEEK_SET))
                 return perror(v), 1;
             sSound = 1;
+        } else if (!strcmp(o, "--dsi")) {
+            if (!dsi_load(v))
+                return fprintf(stderr, "no DSi sound data in %s\n", v), 1;
+            sDsi = sHQ = 1;
         } else if (!strcmp(o, "--hq")) {
             sHQ = atoi(v);
         } else if (!strcmp(o, "--songs")) {

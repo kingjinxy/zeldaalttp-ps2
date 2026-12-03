@@ -50,6 +50,21 @@ static void co_yield_(int i)
     semaphoreWait(&sGo[i]);
 }
 
+// the sound choices: the GBA's mix, high quality, and (with fsae.app) high quality with the DSi version's music
+static int sHaveDsi;
+static const char *sound_name(void) { return sDsi ? "DSi music" : sHQ ? "high quality" : "GBA"; }
+static void next_sound(void)
+{
+    if (sDsi)
+        sDsi = sHQ = 0, sCgbMute = 0, dsi_stop_all();
+    else if (!sHQ)
+        sHQ = 1;
+    else if (sHaveDsi)
+        sDsi = 1;  // from the game's next song change or restart
+    else
+        sHQ = 0;
+}
+
 // ---- messages, saves ----
 static void message(const char *text)  // on screen until + is pressed or the app is closed
 {
@@ -230,9 +245,9 @@ static void nx_frame(void)  // after each frame: the screens, then the keys for 
     for (i = 0; i < sPlayers; i++)
         padUpdate(&sPads[i]);
     b0 = padGetButtons(&sPads[0]);
-    if (padGetButtonsDown(&sPads[0]) & HidNpadButton_X) {  // compare the two mixes while playing
-        sHQ = !sHQ;
-        fprintf(stderr, "frame %u: sound %s\n", sFrame, sHQ ? "HQ" : "GBA");
+    if (padGetButtonsDown(&sPads[0]) & HidNpadButton_X) {  // compare the mixes while playing
+        next_sound();
+        fprintf(stderr, "frame %u: sound %s\n", sFrame, sound_name());
     }
     // ZL: controller 1 drives all; ZR alone: player 2 only
     sGba[0].held = (b0 & (HidNpadButton_ZL | HidNpadButton_ZR)) == HidNpadButton_ZR ? 0 : keys(b0);
@@ -248,7 +263,7 @@ static void nx_frame(void)  // after each frame: the screens, then the keys for 
                 sFrame + 1, tick ? 600.0 * armGetSystemTickFreq() / (t - tick) : 0.0, (drawn - draw0) * 1000 / 600,
                 (sGameTime - game0) * 1000 / 600, (shown - out0) * 1000 / 600);
         out0 = shown;
-        fprintf(stderr, "  sound %s: queue ran empty %d times, %d frames dropped\n", sHQ ? "HQ" : "GBA", sUnderruns, sDropped);
+        fprintf(stderr, "  sound %s: queue ran empty %d times, %d frames dropped\n", sound_name(), sUnderruns, sDropped);
         (void)all;
         tick = t, draw0 = drawn, game0 = sGameTime;
         fflush(stderr);
@@ -267,7 +282,7 @@ static int menu(void)  // the player count, 0: quit
         padUpdate(&pad);
         down = padGetButtonsDown(&pad);
         if (down & HidNpadButton_X)
-            sHQ = !sHQ;
+            next_sound();
         if (down & (HidNpadButton_AnyUp | HidNpadButton_AnyRight))
             n = n == 8 ? 2 : n + 1;
         if (down & (HidNpadButton_AnyDown | HidNpadButton_AnyLeft))
@@ -278,7 +293,7 @@ static int menu(void)  // the player count, 0: quit
                "\x1b[8;3HSound: %s"
                "\x1b[10;3HD-pad: players    X: sound (also while playing)    A: start"
                "\x1b[12;3HOne controller: hold ZR to drive player 2, ZL to drive everyone.",
-               n, sHQ ? "high quality" : "GBA");
+               n, sound_name());
         consoleUpdate(NULL);
     }
     if (!appletMainLoop())
@@ -298,6 +313,8 @@ static int nx_start(void)  // the folder, log, ROM, screen and controllers; 0: n
         return 0;
     }
     fclose(f);
+    sHaveDsi = dsi_load(DIR_ "fsae.app");
+    fprintf(stderr, "DSi music: %s\n", sHaveDsi ? "fsae.app loaded" : "no fsae.app");
     {
         int i;
         padConfigureInput(8, HidNpadStyleSet_NpadStandard);

@@ -29570,3 +29570,69 @@ I'll do a first investigation: a small prototype player for the DSi's music form
 
 - tool `SendUserFile`: 
 
+## Claude
+
+**The DSi sound engine looks feasible.** I've written a prototype player for its music that reads your DSi ROM, and sent you the same nine songs from it (`songs_dsi.wav`) next to the GBA HQ mix (`songs_hq.wav`). It's committed as `5f7c34a`; no game data is included.
+
+**What the prototype shows:**
+- **Same songs:** the DSi numbering matches the GBA's, and the notes line up in time. The pitch match is 0.72–0.90 out of 1, except song 433 at 0.55, which I haven't looked into.
+- **Better instruments, in part:** the DSi samples are typically 32.7 kHz against about 10.5 kHz on the GBA. Their actual detail varies, though: some are much richer, others not much better.
+
+**Judge it with caution.** I haven't compared my player with a DSi or an emulator, so something odd could be my fault rather than the original's. It also lacks vibrato, which a few notes use, and any reverb the DSi game adds. One instrument is missing, affecting 5 notes. The two files differ in volume.
+
+**What building it into the port would involve:**
+
+| Step | Work |
+|---|---|
+| Player in C | Rewrite the prototype, which is fairly small |
+| Triggering | When the game starts or stops a song, tell the DSi player the same number |
+| Mixing | Mute only the GBA's music player and keep its sound effects |
+| Details | Fades, pause and tempo changes the game makes to the GBA music need to carry over, probably the fiddliest part |
+| Your file | Read from your own DSi ROM on the SD card, as an optional third choice in the menu |
+
+Sound effects would stay on the GBA's at first. The DSi has its own set, but matching them one by one is a separate job.
+
+**Please listen and tell me whether the DSi version is worth building in.** If it is, I'd first add vibrato and check the player against the DSi game running in an emulator that can run it, if you have one. Then I'd write it in C.
+
+## User
+
+I think it is worth building in
+
+## Claude
+
+I'll build it in. Rather than hooking the game's song-start calls, the port will watch the GBA's music player each frame and have the DSi player follow it: which song, restarts, pause, stop, fade-out and tempo. Meanwhile the GBA's music channels are silenced and its sound effects kept. Writing the player in C:
+
+- tool `Write`: /home/alex/Documents/zeldaalttp-ps2/tools/switch/dsi.h
+
+- tool `Bash`: Wire the DSi player into the port and test
+
+- tool `Bash`: Fix the comparison script and run it
+
+## Claude
+
+The port's player agrees with the prototype for six of the nine songs (0.96–0.99). But song 422 is almost silent (0.05), and songs 433 and 425 differ. I'll log the player's state during those.
+
+- tool `Bash`: Log the player during the failing songs
+
+## Claude
+
+The player is running and playing notes during song 422. I'll compare its loudness song by song against the prototype's, since a real fault would show there.
+
+- tool `Bash`: Compare loudness per song
+
+- tool `Bash`: Check song 422's volume and the vibrato effect
+
+- tool `Bash`: Log restarts, tempo changes and voice limits
+
+- tool `Bash`: List which player carries each song
+
+- tool `Bash`: One DSi instance per music player, 64 voices
+
+- tool `Bash`: Check song 433, the shared world and the Switch build
+
+- tool `Bash`: Document and commit the DSi music option
+
+- tool `SendUserFile`: 
+
+- tool `PushNotification`: 
+

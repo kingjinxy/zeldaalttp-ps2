@@ -2156,3 +2156,17 @@ looked into). The 32 instrument waves the music uses: median sample rate 32.7 kH
 median 7.2 kHz (quartiles 4.1-13.9): richer for some instruments, not all. Not done in the prototype: vibrato (used, 14
 commands), reverb, whatever the DSi game's code adds; one instrument missing (bank 1, program 126, 5 notes across all
 songs). Not compared with a DSi or an emulator, so the prototype's own accuracy is unchecked. Sound effects not tried.
+
+## Step 96: the DSi music in the port (2026-12-03)
+
+User: worth building in. `tools/switch/dsi.h` is the step 95 player in C, plus vibrato; `boot --dsi reference/dsi/fsae.app`,
+on the Switch `fsae.app` next to `port.gba` (X cycles GBA / high quality / DSi music; DSi mixes effects as high quality).
+It follows the GBA music players that carry songs 400-441 (1, 2, 30, 31; one DSi sequence each): song, restart, pause,
+stop, fade-out, tempo; their channels are silenced in the mixer, effects stay.
+**Check** (9 jukebox songs against the prototype): spectrogram similarity 0.87-0.99; 2 and 8 players with `--dsi` run
+(8: to frame 24,000 in the shared world, 2 clipped samples). Level 0.7 of the raw player, 0.8-1.55 of the GBA-HQ per song.
+**Found:** only player 1 was followed at first (425 plays on player 31); 32 voices ran out in song 433 (now 64, the
+quietest fading note reused); songs 421 and 422 have volume 0 in the DSi's table (played at 100: the DSi game presumably
+raises them; when it does isn't known).
+**Not done:** the game's per-track changes to a song; vibrato's depth is estimated; pause, fade and tempo following are
+untested (the runs didn't trigger them); no DSi emulator comparison; not run on a Switch or Eden with `fsae.app`.

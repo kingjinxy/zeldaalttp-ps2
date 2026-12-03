@@ -7,6 +7,7 @@
 #define RATE 48000  // --wav's rate
 static u32 sHwRate = 32768;  // the chip's output rate (SOUNDBIAS), at which the channels are generated
 static u32 sMute;            // --mute: bits 0-3 the tone and noise channels, 4 and 5 sampled channels A and B
+static u32 sCgbMute;         // tone channels playing a song the DSi player replaces (dsi.h)
 
 static struct {
     int on, vol, envTimer, length;
@@ -117,7 +118,7 @@ static void psg_sample(int *left, int *right)
         v[3] = (sPsg[3].lfsr & 1) ? -sPsg[3].vol : sPsg[3].vol;
     }
     for (c = 0; c < 4; c++) {
-        if (sMute >> c & 1)
+        if ((sMute | sCgbMute) >> c & 1)
             v[c] = 0;
         if (cntL >> (8 + c) & 1)
             r += v[c];
