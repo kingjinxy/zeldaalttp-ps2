@@ -123,8 +123,8 @@ void ps2_as_player_end(void)
 }
 
 // PORT_KEYS (include/variables.h): every player's buttons of this frame into the game's tables of keys held and newly
-// pressed (gUnknown_03000940, gUnknown_03005E10; moved, room for 8), from each player's KEYINPUT. Bit 0x400, which the
-// link adds, is kept. The tables are the world's: a view pass, which runs the game's update again, gets the world frame's.
+// pressed (gUnknown_03000940, gUnknown_03005E10; moved, room for 8), from each player's KEYINPUT. Bit 0x400 (a menu is
+// open), which the link adds, is kept; the link doesn't carry players 5-8, so theirs comes from gUnknown_02000010. The tables are the world's: a view pass, which runs the game's update again, gets the world frame's.
 extern u16 gUnknown_03000940[], gUnknown_03005E10[];
 static int sInView;
 void ps2_port_keys(void)
@@ -135,7 +135,8 @@ void ps2_port_keys(void)
         return;
     for (i = 0; i < sInstances; i++) {
         if (!sInView) {
-            u16 v = (~*(volatile u16 *)ps2_shared_ptr(i, 0x48130) & 0x3FF) | (i < 4 ? gUnknown_03000940[i] & 0x400 : 0);
+            u16 v = (~*(volatile u16 *)ps2_shared_ptr(i, 0x48130) & 0x3FF) | (i < 4 ? gUnknown_03000940[i] & 0x400 :
+                    *(volatile u8 *)ps2_shared_ptr(i, 0x10) & 0x7F ? 0x400 : 0);  // 5-8: the menu-open flag, own byte
             pressed[i] = *(volatile u32 *)0x03000494 > 7 ? v & ~held[i] : 0;
             held[i] = v;
         }

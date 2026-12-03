@@ -86,7 +86,7 @@ void gs_hook_ps2_as_player_end(u32 e)
 
 // PORT_KEYS (include/variables.h): every player's buttons of this frame into the game's tables of keys held and newly
 // pressed (moved to 0x04001580 and 0x04001590, room for 8). Bit 0x400, which the link adds to the keys, is kept as the
-// game had it. The tables are the world's: a view pass, which runs the game's update again, gets the world frame's.
+// game had it (players 5-8, whom the link doesn't carry: from their gUnknown_02000010). The tables are the world's: a view pass, which runs the game's update again, gets the world frame's.
 void gs_hook_ps2_port_keys(u32 e)
 {
     static u16 held[8], pressed[8];
@@ -95,7 +95,8 @@ void gs_hook_ps2_port_keys(u32 e)
     if (sShared)
         for (i = 0; i < sPlayers; i++) {
             if (!sInView) {
-                u16 v = (sGba[i].held & 0x3FF) | (i < 4 ? R16(0x04001580 + 2 * i) & 0x400 : 0);
+                u16 v = (sGba[i].held & 0x3FF) | (i < 4 ? R16(0x04001580 + 2 * i) & 0x400 :
+                        *at(i != sHolder && (sPerPlayer[2] & 1) ? OWN(i) : &sGba[0], 0x10) & 0x7F ? 0x400 : 0);
                 pressed[i] = R32(0x03000494) > 7 ? v & ~held[i] : 0;
                 held[i] = v;
             }

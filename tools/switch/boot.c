@@ -1,7 +1,7 @@
 // Switch experiment: boots the translated game (rom2c.py) on the PC, one or two linked players, no sound. The hardware is the PS2
 // port's (src/ps2/bios.c, io.c, frame.c, glue/arm_ports.c) written against a GBA memory of its own instead of mapped
 // addresses; frames are drawn by the vendored mGBA software renderer.
-//   boot ROM FRAMES [--players N] [--one-world 1] [--inputs0 FILE] [--inputs1 FILE] [--inputs FILE] [--lag FILE] [--shot N,N,...] [--out DIR]
+//   boot ROM FRAMES [--players N] [--one-world 1] [--inputs0 FILE] [--inputs1..7 FILE] [--inputs FILE] [--lag FILE] [--shot N,N,...] [--out DIR]
 // FILE formats and frame numbers (game frames) as src/ps2/input.c.
 #include <stdio.h>
 #include <stdlib.h>
@@ -980,8 +980,8 @@ int main(int argc, char **argv)
             read_inputs(&sGba[0], v);
         else if (!strcmp(o, "--one-world"))
             sOneWorld = atoi(v);
-        else if (!strcmp(o, "--inputs1"))
-            read_inputs(&sGba[1], v);
+        else if (!strncmp(o, "--inputs", 8) && o[8] >= '1' && o[8] <= '7' && !o[9])
+            read_inputs(&sGba[o[8] - '0'], v);
         else if (!strcmp(o, "--lag") && (f = fopen(v, "r"))) {
             while (sNLag < MAX_LINES && fscanf(f, "%u %u", &sLagFrame[sNLag], &sLagCount[sNLag]) == 2)
                 sNLag++;

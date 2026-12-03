@@ -6410,13 +6410,82 @@ void sub_0802D988(void)
     gUnknown_084277D4[gUnknown_0201EF18[0]]();
 }
 
+// players who can pause: the ports have eight (their key tables are moved, with room for them)
+#if defined(PLATFORM_PS2) || defined(PLATFORM_SWITCH)
+#define PAUSERS 8
+#else
+#define PAUSERS 4
+#endif
+
+#ifdef NONMATCHING
+// Start opens the pause menu. The original looks at gUnknown_03006C80.unk0 players, 4 at most; players 5-8 have newly
+// pressed keys only when they exist.
+void sub_0802DA30(u8 i);
+void sub_0802D9A8(void)
+{
+    u8 i;
+
+    if (*(u8 *)&gUnknown_03000520 != 0 || gUnknown_0201EF18[5] != 0)
+        return;
+    for (i = 0; i < PAUSERS; i++)
+        if ((gUnknown_03005E10[i] & 8) && !(gUnknown_03000940[i] & 0x400)
+            && *((s8 *)gUnknown_03006A30[i].unk28 + 0x3D) >= 0)
+            sub_0802DA30(i);
+}
+#else
 asm(".include \"asm/non_matching/file_select/sub_0802D9A8.inc\"");
+#endif
 asm(".include \"asm/non_matching/file_select/sub_0802DA30.inc\"");
 asm(".include \"asm/non_matching/file_select/sub_0802DAE0.inc\"");
+#ifdef NONMATCHING
+// Pause menu, waiting for the pauser's choice to be made. unk11 = 0x80 | pauser; &7 for eight players. The original has
+// the pauser's GBA send all four directions for Quit; PORT_KEYS sends real buttons, so the shared world takes the
+// choice from the pauser's own memory.
+void sub_0800D65C(void);
+void sub_0802DC2C(void);
+void sub_0802DB24(void)
+{
+    u8 p;
+    u8 quit = 0;
+
+    sub_0802DC2C();
+    p = gUnknown_03000E20.unk11 & 7;
+    if (gUnknown_03000940[p] & 0x400)
+        return;
+    if (p != gLCDRegisterBuffer)
+        sub_0800D65C();
+    if (AS_PLAYER(p))
+    {
+        if (gUnknown_02000000[1] == 1)
+        {
+            quit = 1;
+            gHeldKeys |= 0xF0;  // for linked GBAs
+        }
+        AS_PLAYER_END();
+    }
+    if (quit)
+        gUnknown_0201EF18[1] = 1;
+    gUnknown_0201EF18[2] = 8;
+    gUnknown_0201EF18[0]++;
+}
+#else
 asm(".include \"asm/non_matching/file_select/sub_0802DB24.inc\"");
+#endif
 asm(".include \"asm/non_matching/file_select/sub_0802DB8C.inc\"");
 asm(".include \"asm/non_matching/file_select/sub_0802DBE8.inc\"");
+#ifdef NONMATCHING
+// only the pauser's new presses count while paused
+void sub_0802DC2C(void)
+{
+    u8 i;
+
+    for (i = 0; i < PAUSERS; i++)
+        if (i != (gUnknown_03000E20.unk11 & 7))
+            gUnknown_03005E10[i] = 0;
+}
+#else
 asm(".include \"asm/non_matching/file_select/sub_0802DC2C.inc\"");
+#endif
 
 void sub_0802DC60(void)
 {

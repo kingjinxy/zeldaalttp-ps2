@@ -395,6 +395,14 @@ void sub_08037750(void)
 // Which player (1-4) newly pressed all of these buttons, or 0
 u8 sub_0803781C(u16 mask)
 {
+#if defined(PLATFORM_PS2) || defined(PLATFORM_SWITCH)
+    u8 i;
+
+    for (i = 0; i < 8; i++)  // eight players can pause
+        if (gUnknown_03005E10[i] != 0xFFFF && (u16)(gUnknown_03005E10[i] & mask) == mask)
+            return i + 1;
+    return 0;
+#else
     if (gUnknown_03005E10[0] != 0xFFFF && (u16)(gUnknown_03005E10[0] & mask) == mask)
         return 1;
     if (gUnknown_03005E10[1] != 0xFFFF && (u16)(gUnknown_03005E10[1] & mask) == mask)
@@ -404,6 +412,7 @@ u8 sub_0803781C(u16 mask)
     if (gUnknown_03005E10[3] != 0xFFFF && (u16)(gUnknown_03005E10[3] & mask) == mask)
         return 4;
     return 0;
+#endif
 }
 
 
