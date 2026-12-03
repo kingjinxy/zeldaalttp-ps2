@@ -26,8 +26,20 @@ static const struct Entry *find(u32 a)
 
 void gstate_bad(u32 a) { tr_bad("no code at %08X", a); }
 
+#define MIXER_ONLY
+#include "mixer.h"
+
 void gstate_run(u32 a)
 {
+    if ((a & ~1u) == 0x03006D18) {
+        sound_mix();
+        return;
+    }
+    if ((a & ~1u) == 0x081339C8) {  // __umul3232H32's ARM half
+        gCpu.r[0] = (u32)((u64)gCpu.r[0] * gCpu.r[1] >> 32);
+        gCpu.r[15] = gCpu.r[14];
+        return;
+    }
     const struct Entry *f = find(a & ~1u);
     if (!f)
         gstate_bad(a);

@@ -29124,3 +29124,61 @@ mGBA does play music in this run, but my dump stops after 12 players, and the ga
 
 - tool `Bash`: Regression check, document and commit
 
+## Claude
+
+Steps 1 and 2 are done and committed as `c253407` (`make compare` OK). **There's no sound yet**, but the game's sound driver now runs correctly in the translated game.
+
+- **Reference recording:** the mGBA test tool can now save audio to a WAV file. A 48-second recording of the intro is at `/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/audio/mgba.wav`.
+- **Stereo:** about half the samples in that recording differ between left and right.
+- **Sound driver:** both ports had been skipping it. It now runs in the PC host, with a stand-in where the mixer will go.
+- **Comparison with mGBA:** over two-player play, 251 of 256 music player snapshots are identical. The other 5 differ by 2 bytes in the background music player's timing and fade counters. That's probably a one-frame timing offset, and I'll recheck it once there's real audio to compare.
+- **Graphics:** the eight frames I rechecked still match mGBA exactly.
+
+One false start: my first comparison looked perfect only because it covered 12 idle music players. The game has about 32, and the background music is on number 30.
+
+**Next, step 3: the mixer**, the main piece of work. I'll rewrite it in C from the assembly, using the Minish Cap and Pokémon versions as guides. It produces the sampled instruments and effects for both stereo channels. Then I'll compare its output with mGBA's recording.
+
+After that come the tone and noise channels, then Switch output. The Switch `.nro` in `build/switch/` hasn't been rebuilt, and the PS2 port is unchanged.
+
+Should I go on with the mixer?
+
+## User
+
+Proceed
+
+## Claude
+
+I'll port our game's own mixer rather than a reference version, since the two may differ. First, finding where its code sits in the ROM and reading it.
+
+- tool `Bash`: Find where the mixer is copied from
+
+- tool `Bash`: Read the copy routine and mixer source
+
+- tool `Bash`: Disassemble the mixer as Thumb
+
+- tool `Bash`: Disassemble the ARM parts of the mixer
+
+- tool `Bash`: Build the C mixer and compare its output with mGBA
+
+- tool `Bash`: Search wider offsets at more checkpoints
+
+- tool `Bash`: Find each host buffer among all mGBA frames
+
+- tool `Bash`: Find the first diverging frame
+
+- tool `Bash`: Compare the blocks mixed each frame
+
+- tool `Bash`: Record driver calls in mGBA and replay them
+
+## Claude
+
+The 254 failures compare the function's return value, but this function doesn't return one. For this run, I'll tell the checker to ignore the scratch registers.
+
+- tool `Bash`: Replay the driver calls ignoring scratch registers
+
+- tool `Bash`: Check what the replayed calls exercised
+
+- tool `Bash`: Replay driver calls from the parts with music
+
+- tool `Bash`: Clean up, record audio, document and commit
+

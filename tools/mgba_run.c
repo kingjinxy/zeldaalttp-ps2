@@ -422,7 +422,8 @@ static void loadsAfter(int id, struct GBA *gba) {
 	}
 }
 static const char *traceDir, *traceList;
-static unsigned traceMax = 2;
+static unsigned traceMax = 2, traceFrom;  // --trace-from FRAME: calls before it aren't captured
+static unsigned traceFrame;
 static uint8_t traceCount[0x800000 / 2];  // per halfword of ROM: 0 = not traced, else 1 + calls written
 
 static void quietLog(struct mLogger *l, int category, enum mLogLevel level, const char *fmt, va_list args) {
@@ -651,6 +652,7 @@ static void onFrame(void *context) {
 	int id = p - players;
 	struct mCore *core = p->core;
 	unsigned frame = p->frame++;
+	if (id == 0) traceFrame = frame + 1;
 	if (id == 0) bracketFrame = frame + 1;
 	if (id == 0 && wavFile) wavFrame(core);
 	if (id == 0 && gameFrames) fprintf(gameFrames, "%u %u\n", frame + 1, gameFrameCount);
@@ -830,6 +832,7 @@ static void traceStep(struct GBA *gba, struct ARMCore *cpu) {
 	uint32_t prev = prevPc;
 	prevPc = pc;
 	if (!thumb || pc - 0x08000000 >= 0x800000) return;
+	if (traceFrame < traceFrom) return;
 	uint8_t c = traceCount[(pc - 0x08000000) >> 1];
 	if (!c || c > traceMax) return;
 	// only calls: a BL just before (lr = the next instruction) or a bx (the _call_via_rN veneers);
@@ -1034,6 +1037,7 @@ int main(int argc, char **argv) {
 		else if (!strcmp(o, "--trace")) traceDir = v;
 		else if (!strcmp(o, "--trace-list")) traceList = v;
 		else if (!strcmp(o, "--trace-max")) traceMax = strtoul(v, NULL, 0);
+		else if (!strcmp(o, "--trace-from")) traceFrom = strtoul(v, NULL, 0);
 		else { fprintf(stderr, "unknown option %s\n", o); return 1; }
 	}
 	if (traceList) {

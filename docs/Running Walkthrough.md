@@ -2081,3 +2081,18 @@ right and B only left (`SOUNDCNT_H` 0xA90E), and 48% of the intro's samples diff
 against the frame, to be rechecked with real samples. `SoundInfo` differs only in its two frame counters.
 **Tried:** a first dump stopped after 12 players and "matched" only idle ones; the game has about 32, music on number 30.
 **Not yet:** mixing (no sound comes out), tone and noise channels, output. The PS2 port is unchanged.
+
+## Step 90: audio, step 3: the sample mixer in C (2026-12-03)
+
+`tools/switch/mixer.h`: `SoundMainRAM` (1 KB of ARM and Thumb at ROM 0x08133A58, run from IWRAM 0x03006D18) in C,
+from its disassembly: reverb or clear, then per channel the envelope, and the wave copied at fixed rate or resampled with
+linear interpolation, into signed 8-bit right and left buffers. `boot --wav FILE` writes player 1's mixed samples.
+
+**Check:** `mgba_run --trace` (new `--trace-from FRAME`) on `sub_081339D4`, replayed by the checker of step 79 with the
+mixer in `rt.c` (return value ignored: it has none): 255 + 254 + 254 + 222 calls, all memory identical; 581 of them had
+notes (looping, resampled and fixed-rate channels, decay, sustain, release, reverb). Not seen: attack ramps and echo.
+**Tried:** the first 255 calls were all silent (the capture stops at 254-255 calls per function), so proved nothing.
+Comparing the whole game's buffers: exact at many frames, off around loading pauses, where the host's music runs frames
+ahead of or behind mGBA's (not the mixer, per the replay). Captures from frames 1700 and 3000 recorded no calls (not
+looked into).
+**Not yet:** the tone and noise channels, the output's timing (the driver's 9-block ring), Switch audio.

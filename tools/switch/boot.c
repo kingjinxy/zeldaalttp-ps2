@@ -325,21 +325,7 @@ static void update_entities(void)
     W16(0x0300020A, 0);
 }
 
-// The driver's mixer (SoundMainRAM, run from IWRAM): entered from SoundMain (sub_081339D4) with its frame on the
-// stack and returns for it. shortcut: no mixing yet, only that exit (the sequencer runs; channels don't advance).
-static void sound_mix(void)
-{
-    u32 sp = gCpu.r[13], info = R32(sp + 24);
-    int i;
-    W32(info, 0x68736D53);  // SoundMain's lock
-    sp += 28;
-    for (i = 0; i < 4; i++)
-        gCpu.r[8 + i] = R32(sp + 4 * i);
-    for (i = 0; i < 4; i++)
-        gCpu.r[4 + i] = R32(sp + 16 + 4 * i);
-    gCpu.r[15] = R32(sp + 32);
-    gCpu.r[13] = sp + 36;
-}
+#include "mixer.h"
 
 // code addresses that aren't translated Thumb: the IWRAM copies and the ARM routines. Returns 1 if a port ran
 static int port(u32 a)
@@ -723,6 +709,14 @@ static void run(void)  // main.c's loop
         nx_frame();
 #endif
         if (++sFrame >= sFrames) {
+            if (sWav) {  // the header, now the length is known
+                u32 bytes = sWavSamples * 4;
+                u32 h[11] = { 0x46464952, 36 + bytes, 0x45564157, 0x20746D66, 16, 0x00020001, sWavRate, sWavRate * 4,
+                              0x00100004, 0x61746164, bytes };
+                rewind(sWav);
+                fwrite(h, sizeof h, 1, sWav);
+                fclose(sWav);
+            }
             double all = now() - sStart;
             printf("%u frames, %d players, in %.2f s: %.2f ms a frame (game %.2f, drawing %.2f)\n", sFrame, sPlayers, all,
                    all * 1000 / sFrame, (all - sRenderTime) * 1000 / sFrame, sRenderTime * 1000 / sFrame);
@@ -886,7 +880,10 @@ int main(int argc, char **argv)
         const char *o = argv[i], *v = argv[i + 1];
         if (!strcmp(o, "--shot"))
             sShots = v;
-        else if (!strcmp(o, "--out"))
+        else if (!strcmp(o, "--wav")) {
+            if (!(sWav = fopen(v, "wb")) || fseek(sWav, 44, SEEK_SET))
+                return perror(v), 1;
+        } else if (!strcmp(o, "--out"))
             sOut = v;
         else if (!strcmp(o, "--players"))
             sPlayers = atoi(v) < 1 ? 1 : atoi(v) > 8 ? 8 : atoi(v);
