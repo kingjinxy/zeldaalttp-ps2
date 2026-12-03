@@ -29402,3 +29402,132 @@ All nine songs now start correctly. I'll write this up, commit and send you both
 
 - tool `SendUserFile`: 
 
+## Claude
+
+**The high-quality mix works, and the new recordings have nine different songs.** It's committed as `c5bf68b` (`make compare` OK). I've sent two files with the same music, `songs_gba.wav` and `songs_hq.wav`: 10 seconds of title music, then nine songs of 15 seconds each.
+
+**How the HQ mix differs:**
+- It renders the same notes at 48 kHz, with better interpolation, smooth volume changes and no 8-bit rounding.
+- Below 2.5 kHz it closely matches the GBA mix (similarity 0.98 or higher, about the same volume).
+- Between 2.5 and 5 kHz it's a bit stronger (1.18×), and above 5.3 kHz it has less hiss and ringing (0.62× the energy).
+
+Whether it sounds better is up to your ears. Please compare the two, ideally on headphones. Tell me if HQ sounds muffled, or if you hear clicks or anything missing.
+
+**A mistake worth knowing about:** my first "many songs" recording was still mostly the title music. I had the wrong address for the game's song table, so none of the song changes took effect. Checking each song start caught it, and all nine now load the song requested. The same wrong address is the default in [m4a_samples.py](tools/m4a_samples.py). I haven't changed it, because it may be there on purpose for what that tool does.
+
+**What's not done:**
+- **On the Switch:** there's still no sound output. HQ is only an option on the PC version for now.
+- **The switch in the menu:** I'll add it to the debug menu along with Switch audio.
+- **Real GBA comparison:** neither mode has been compared with real hardware.
+
+Next is **Switch audio output**, with the HQ choice in the start menu. Should I go ahead?
+
+## User
+
+Does mGBA's output have a similar HQ mode? I'm noting that the audio is less noisy, but I don't know if there's much we can do about the low quality samples used
+
+## Claude
+
+I'll check mGBA's source here rather than answer from memory.
+
+- tool `Bash`: Look for a high-quality mixer in mGBA
+
+- tool `Bash`: Read mGBA's alternate mixer
+
+## Claude
+
+**Yes. mGBA has an option called "XQ GBA audio", marked experimental**, in its settings window. It's off by default and was off in the mGBA recordings you've heard.
+
+It works on the same principle as ours: it recognises this standard Nintendo sound driver and replaces the game's mixing with its own cleaner version on the PC. I haven't listened to it or compared how it interpolates, so I can't say how close it sounds to ours. I can record the same nine songs with it turned on, giving you a third version to compare.
+
+**On the samples, you're right that there's a ceiling.** The instruments are 8-bit recordings made at low sample rates. Our HQ mix stops adding new noise on top of them, but it can't recover detail that was never stored.
+
+| Option | What it would do | Catch |
+|---|---|---|
+| Different interpolation settings | Trade brightness against smoothness | Small differences; mostly taste |
+| Gentle noise reduction or a tone filter | Soften the remaining grain | Also dulls the high notes |
+| Rebuild the missing high frequencies by processing | Could sound brighter and fuller | It invents content, and can sound artificial |
+| Replace instruments with higher-quality versions | The only way to gain real detail | Someone has to find or recreate each instrument and match its pitch and loops. We also couldn't share recordings we don't have the rights to. |
+
+If you ever wanted that last one, the port could load replacement instruments from files you provide, much like emulator texture packs. It's a project of its own, so I'd leave it for now.
+
+I think the current HQ mode is a reasonable place to stop. **Next, I'd do Switch audio output**, so you can judge both modes on the console and its speakers, where the differences may sound quite different from on your PC. Should I make the mGBA XQ recording first, or go straight to the Switch?
+
+## User
+
+We don't need the mGBA XQ recording. Does the DSi version have any notable audio differences?
+
+## Claude
+
+I'll look at the DSi ROM in `reference/dsi` rather than rely on memory.
+
+- tool `Bash`: Check what is known about the DSi version
+
+## Claude
+
+Earlier analysis noted that the DSi version streams its music from `.wave` files. I'll read the ROM's file table to see what audio it actually contains.
+
+- tool `Bash`: List the DSi ROM's files
+
+- tool `Bash`: Read the DSi sound archive
+
+## Claude
+
+This is more relevant than I expected. The DSi sequence names use the same numbers as the GBA song table (`BGM_SND400` and up). I'll list them all and compare instrument quality with the GBA's.
+
+- tool `Bash`: Compare song numbers and instrument samples
+
+- tool `Bash`: Note the DSi audio findings in memory
+
+## Claude
+
+**Yes, quite notable ones, at least on paper.** I looked at the files in your DSi ROM, but I haven't decoded or listened to any of it.
+
+| | GBA | DSi Anniversary Edition |
+|---|---|---|
+| Music format | Sequenced notes | Sequenced notes, in the DS sound format |
+| Four Swords songs | Numbers 400–441 in the song table | 42 sequences named `BGM_SND400` to `BGM_SND441` |
+| Instrument samples | 8-bit, typically around 10.5 kHz | Compressed (ADPCM), typically around 44 kHz (music and effects together) |
+| Streamed audio | None | 8 `.wave` files |
+
+- **The same songs, rebuilt:** the numbering matches the GBA's exactly, so these are almost certainly the same tracks, re-sequenced for the DS.
+- **Better instruments, possibly:** a higher sample rate doesn't prove higher quality, since a sample can simply be resampled upwards. Decoding a few and checking their high frequencies would settle that.
+- **Streamed tracks:** their file names suggest music for the new retro-themed levels. That's my inference, not something I've confirmed.
+
+**This could be the route past the sample ceiling** from my last answer, where the hard part was finding better instruments. Here there may be a set made for these very songs. Two ways to use it, if the quality holds up:
+
+1. **Swap the instruments:** keep the GBA's notes and timing, and play them with the DSi samples. It would need each instrument matched between the two.
+2. **Play the DSi music instead:** write a player for the DS format and start the matching number whenever the game starts a song. Simpler to match, but it's a second sound engine.
+
+Either way the port would read the audio from your own DSi file at run time, so none of it would be committed or shared. It would also fit with your plan to bring over other features of that version.
+
+I'd still finish **Switch audio output** first. After that, a short test would tell us whether this is worth pursuing: decode a few DSi instruments and compare them with the GBA ones. Shall I go ahead with the Switch output?
+
+## User
+
+Yes
+
+## Claude
+
+Part 1 is player 1's sound on the Switch, with the GBA or HQ choice in the start menu. One problem to handle first: in the shared world, each other player's view pass also runs the sound driver. Without a guard, all eight would write into the output. Only player 1's will.
+
+- tool `Bash`: Add Switch audio output and check the PC build
+
+- tool `Bash`: Find where the eight-player run hangs
+
+- tool `Bash`: Skip the driver in view passes and retest
+
+- tool `Bash`: Test the audio build in Eden, muted
+
+## Claude
+
+The Switch build with the fix is in `build/switch/`. I'm testing audio and the eight-player stage in Eden, which takes about six minutes.
+
+One thing to know now: **if you've copied any build made since this morning's audio work, don't use it for the shared world.** The fault would hang it on entering a stage. As far as I know, you haven't copied one.
+
+- tool `Bash`: Read the Eden test's output
+
+- tool `Bash`: Document and commit Switch audio
+
+- tool `PushNotification`: 
+

@@ -187,7 +187,7 @@ void tr_write(u32 a, u32 v, int size)
     if (o < 0x400) {
         if (o <= 0x203 && o + size > 0x202)  // IF: writing 1 clears the bit
             IO16(0x202) = oldIF & ~IO16(0x202);
-        if (o + size > 0x60 && o < 0xA0 && G == sGba)
+        if (o + size > 0x60 && o < 0xA0 && G == sGba && sHolder == 0)
             psg_write(o, size);
         dma_check(0);
     }
@@ -489,7 +489,10 @@ static void vblank(void)  // frame.c's ps2_vblank_run
         IO16(4) = (IO16(4) & ~1) | 4;
         IO16(0x202) |= 4;
         vc = R32(0x03000B78);
-        if (vc)
+        if (sHolder && (vc & ~1u) == 0x0800B7FC) {  // a view pass: the sound driver is player 1's only (run with
+            IO16(4) = 0x28 | (IO16(4) & 7);          // another player's bytes in place it hangs): only its hand-back
+            W32(0x03000B78, 0x0800B7A1);
+        } else if (vc)
             call(vc, 0, 0);
         IO16(0x202) &= ~4;
         IO16(4) &= ~4;
@@ -894,6 +897,7 @@ int main(int argc, char **argv)
         else if (!strcmp(o, "--wav")) {
             if (!(sWav = fopen(v, "wb")) || fseek(sWav, 44, SEEK_SET))
                 return perror(v), 1;
+            sSound = 1;
         } else if (!strcmp(o, "--hq")) {
             sHQ = atoi(v);
         } else if (!strcmp(o, "--songs")) {

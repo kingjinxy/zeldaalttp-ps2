@@ -2132,3 +2132,17 @@ generated at 4x and averaged. `boot --songs N,N,...` (one player) stops the musi
 Whether it sounds better is for the user's ear.
 **Tried:** the jukebox first used 0x083C3E34 as the song table (79 entries late; `tools/m4a_samples.py`'s default), so
 the starts did nothing visible and the first "many songs" recording was mostly the title music.
+
+## Step 94: audio on the Switch, player 1's sound; the shared world fixed (2026-12-03)
+
+`nx.h`: audout, one buffer a frame, each frame's 803.6 samples fitted to 60 frames a second with a small correction to
+keep about 3 buffers queued. Menu: X chooses GBA or high-quality mix; X during play switches. Only player 1's own driver
+run is output (`P1_SOUND`).
+**Bug found, from step 89:** with the driver enabled, each view pass ran it again with the viewer's bytes in place, and
+the shared world hung on entering a stage. Not retested after step 89: rerun the 8-player replay after any host change.
+Now view passes skip the driver, as before step 89.
+**Check:** 2 and 8 players run 26,000 frames with `--wav` (436 s of sound); the 2-player linked output is unchanged bit
+for bit. Eden (muted, temporary 8-player replay build): shared stage reached, no hang; the audio queue ran empty once
+and about 3% of frames' sound was dropped for a full queue (the emulator's consumption rate, or the correction being too
+small: see the console's log). Not run on the console.
+**Next (part 2):** other players' sound effects; their drivers don't run now.

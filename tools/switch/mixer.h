@@ -13,11 +13,30 @@
 #include "psg.h"
 
 #include "hq.h"
-#define HQ_CHANNEL(...) do { if (sHQ && sWav && G == sGba) hq_channel(__VA_ARGS__); } while (0)
-#define HQ_BEGIN(info) do { if (sHQ && sWav && G == sGba) hq_begin(info); } while (0)
+#define HQ_CHANNEL(...) do { if (sHQ && P1_SOUND) hq_channel(__VA_ARGS__); } while (0)
+#define HQ_BEGIN(info) do { if (sHQ && P1_SOUND) hq_begin(info); } while (0)
 
 static FILE *sWav;
 static u32 sWavSamples;
+static int sSound;  // the sound is wanted (--wav, or the Switch's output)
+// player 1's own sound: not a view pass's, which runs the driver again with another player's bytes in place
+#define P1_SOUND (sSound && G == sGba && sHolder == 0)
+
+#ifdef __SWITCH__
+static short sFrameAudio[4096][2];  // what this frame produced, until the main thread hands it on (nx.h)
+static int sFrameAudioN;
+#endif
+static void emit(const short *s)  // one output sample, left and right, at 48 kHz
+{
+    if (sWav) {
+        fwrite(s, 4, 1, sWav);
+        sWavSamples++;
+    }
+#ifdef __SWITCH__
+    if (sFrameAudioN < 4096)
+        sFrameAudio[sFrameAudioN][0] = s[0], sFrameAudio[sFrameAudioN++][1] = s[1];
+#endif
+}
 
 // This frame's sound to --wav (48 kHz, 16-bit stereo), through the chip's output stage: at the rate SOUNDBIAS selects
 // (the game: 65536 Hz) the sampled channels (each sample held until the next; A to the right and B to the left, as the
@@ -39,8 +58,7 @@ static void hq_out(void)
         v[1] = (((sMute & 16) ? 0 : sHqRing[sHqAt][0][i] * ((IO16(0x82) & 4) ? 4 : 2)) + r / 4.0f) * 48;
         for (k = 0; k < 2; k++)
             s[k] = v[k] > 32767 ? 32767 : v[k] < -32768 ? -32768 : v[k];
-        fwrite(s, 4, 1, sWav);
-        sWavSamples++;
+        emit(s);
     }
 }
 
@@ -51,7 +69,7 @@ static void mix_out(u32 buf, u32 info, u32 n)
     u32 res = IO16(0x88) >> 14, hw, i, step = 2u << res;
     int full = IO16(0x82) >> 2 & 3;  // bit 0: A at 100 % (else 50 %), bit 1: B
     (void)info;
-    if (!sWav || G != sGba)
+    if (!P1_SOUND)
         return;
     if (sHQ) {
         hq_out();
@@ -74,8 +92,7 @@ static void mix_out(u32 buf, u32 info, u32 n)
             if (!count)
                 break;
             s[0] = sumL * 48 / count, s[1] = sumR * 48 / count;
-            fwrite(s, 4, 1, sWav);
-            sWavSamples++;
+            emit(s);
             sumL = sumR = count = 0;
         }
     }

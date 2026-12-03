@@ -91,6 +91,70 @@ static void saves(int load)  // load all, or write the changed ones
     }
 }
 
+// ---- sound: audout (48 kHz stereo), one buffer a frame ----
+// The game makes 803.6 samples a frame (a GBA frame is 1/59.73 s) and the display runs 60 frames a second, so each
+// frame's samples are fitted to a few fewer, or a few more or less again to hold about 3 buffers (50 ms) queued.
+#define ABUFS 8
+static AudioOutBuffer sABuf[ABUFS];
+static int sAudioOk, sAFree[ABUFS], sNAFree, sUnderruns, sDropped;
+
+static void audio_start(void)
+{
+    int i;
+    if (R_FAILED(audoutInitialize()) || R_FAILED(audoutStartAudioOut())) {
+        fprintf(stderr, "no audio output\n");
+        return;
+    }
+    for (i = 0; i < ABUFS; i++) {
+        sABuf[i].buffer = aligned_alloc(0x1000, 0x2000);
+        sABuf[i].buffer_size = 0x2000;
+        if (!sABuf[i].buffer)
+            return;
+        sAFree[sNAFree++] = i;
+    }
+    sAudioOk = sSound = 1;
+}
+
+static void audio_frame(void)
+{
+    AudioOutBuffer *done = NULL;
+    u32 count = 0;
+    int i, n = sFrameAudioN, queued, out, k;
+    short *to;
+    sFrameAudioN = 0;
+    if (!sAudioOk)
+        return;
+    while (R_SUCCEEDED(audoutGetReleasedAudioOutBuffer(&done, &count)) && count && done) {
+        sAFree[sNAFree++] = done - sABuf;
+        done = NULL;
+    }
+    queued = ABUFS - sNAFree;
+    if (!n)
+        return;
+    if (!queued)
+        sUnderruns++;
+    if (!sNAFree) {
+        sDropped++;
+        return;
+    }
+    out = (int)(n * 59.7275f / 60) + (queued > 4 ? -8 : queued < 3 ? 8 : 0);
+    if (out < 1 || out > 2048)
+        out = n > 2048 ? 2048 : n;
+    i = sAFree[--sNAFree];
+    to = sABuf[i].buffer;
+    for (k = 0; k < out; k++) {
+        float at = (float)k * n / out, t;
+        int a = (int)at, b = a + 1 < n ? a + 1 : a;
+        t = at - a;
+        to[2 * k] = sFrameAudio[a][0] + (sFrameAudio[b][0] - sFrameAudio[a][0]) * t;
+        to[2 * k + 1] = sFrameAudio[a][1] + (sFrameAudio[b][1] - sFrameAudio[a][1]) * t;
+    }
+    sABuf[i].data_size = out * 4;
+    sABuf[i].data_offset = 0;
+    if (R_FAILED(audoutAppendAudioOutBuffer(&sABuf[i])))
+        sAFree[sNAFree++] = i;
+}
+
 // ---- controllers and screen ----
 static u16 keys(u64 b)
 {
@@ -162,9 +226,14 @@ static void nx_frame(void)  // after each frame: the screens, then the keys for 
     memcpy(sFront, sShown, sPlayers * sizeof sShown[0]);
     sFrontShared = sShared;
     semaphoreSignal(&sPresent);
+    audio_frame();
     for (i = 0; i < sPlayers; i++)
         padUpdate(&sPads[i]);
     b0 = padGetButtons(&sPads[0]);
+    if (padGetButtonsDown(&sPads[0]) & HidNpadButton_X) {  // compare the two mixes while playing
+        sHQ = !sHQ;
+        fprintf(stderr, "frame %u: sound %s\n", sFrame, sHQ ? "HQ" : "GBA");
+    }
     // ZL: controller 1 drives all; ZR alone: player 2 only
     sGba[0].held = (b0 & (HidNpadButton_ZL | HidNpadButton_ZR)) == HidNpadButton_ZR ? 0 : keys(b0);
     for (i = 1; i < sPlayers; i++)
@@ -179,6 +248,7 @@ static void nx_frame(void)  // after each frame: the screens, then the keys for 
                 sFrame + 1, tick ? 600.0 * armGetSystemTickFreq() / (t - tick) : 0.0, (drawn - draw0) * 1000 / 600,
                 (sGameTime - game0) * 1000 / 600, (shown - out0) * 1000 / 600);
         out0 = shown;
+        fprintf(stderr, "  sound %s: queue ran empty %d times, %d frames dropped\n", sHQ ? "HQ" : "GBA", sUnderruns, sDropped);
         (void)all;
         tick = t, draw0 = drawn, game0 = sGameTime;
         fflush(stderr);
@@ -196,6 +266,8 @@ static int menu(void)  // the player count, 0: quit
         u64 down;
         padUpdate(&pad);
         down = padGetButtonsDown(&pad);
+        if (down & HidNpadButton_X)
+            sHQ = !sHQ;
         if (down & (HidNpadButton_AnyUp | HidNpadButton_AnyRight))
             n = n == 8 ? 2 : n + 1;
         if (down & (HidNpadButton_AnyDown | HidNpadButton_AnyLeft))
@@ -203,8 +275,10 @@ static int menu(void)  // the player count, 0: quit
         if (down & (HidNpadButton_A | HidNpadButton_Plus))
             break;
         printf("\x1b[2J\x1b[3;3HFour Swords port - debug menu\x1b[6;3HPlayers: < %d >"
-               "\x1b[9;3HD-pad: change    A: start"
-               "\x1b[11;3HOne controller: hold ZR to drive player 2, ZL to drive everyone.", n);
+               "\x1b[8;3HSound: %s"
+               "\x1b[10;3HD-pad: players    X: sound (also while playing)    A: start"
+               "\x1b[12;3HOne controller: hold ZR to drive player 2, ZL to drive everyone.",
+               n, sHQ ? "high quality" : "GBA");
         consoleUpdate(NULL);
     }
     if (!appletMainLoop())
@@ -237,6 +311,7 @@ static int nx_start(void)  // the folder, log, ROM, screen and controllers; 0: n
     }
     framebufferCreate(&sFb, nwindowGetDefault(), 1280, 720, PIXEL_FORMAT_RGBA_8888, 2);
     framebufferMakeLinear(&sFb);
+    audio_start();
     semaphoreInit(&sDone, 0);
     semaphoreInit(&sPresent, 0);
     semaphoreInit(&sFree, 1);
