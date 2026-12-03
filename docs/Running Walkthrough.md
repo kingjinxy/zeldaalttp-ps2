@@ -2215,3 +2215,8 @@ passes, which run the same update, write the same values. Both functions are add
 pause and unpause; 80,000-frame random runs (8, 8 together, 2 players) without problems; linked 2-player output
 unchanged. **Limit:** Start from players 5-8 does nothing (the game's pause checks four players).
 **Left:** the delay from drawing and display, not measured.
+
+The Switch program now checks that `port.gba` on the card is the one its code was translated from (a word sum put in at
+build time) and says so if not; `nro.sh` copies the matching `port.gba` next to the `.nro`. Step 99 changed `port.gba`,
+so both files must be copied. In Eden the program starts and runs; neither the check's message nor its passing was
+observed (no picture or early log there).

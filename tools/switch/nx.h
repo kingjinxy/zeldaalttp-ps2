@@ -313,6 +313,15 @@ static int nx_start(void)  // the folder, log, ROM, screen and controllers; 0: n
         return 0;
     }
     fclose(f);
+    {  // the program holds code translated from one particular port.gba
+        u32 sum = 0, i;
+        for (i = 0; i < 0x800000; i += 4)
+            sum += *(u32 *)(rom + i);
+        if (sum != PORT_SUM) {
+            message("This port.gba doesn't belong to this fourswords.nro.\nCopy both files from the same build to " DIR_);
+            return 0;
+        }
+    }
     sHaveDsi = dsi_load(DIR_ "fsae.app");
     fprintf(stderr, "DSi music: %s\n", sHaveDsi ? "fsae.app loaded" : "no fsae.app");
     {
