@@ -2237,3 +2237,17 @@ observed (no picture or early log there).
 - Switch start screen: A opens the system controller screen (hidLaShowControllerSupport); the typed player count stays
   for testing (Y). Compiles; not run on a Switch.
 - State: Switch and PS2 build, `make compare` OK; PS2 not run.
+
+## Step 101: hardware test: controller screen crash, players 5-8 collide (2026-12-03)
+
+- User on hardware: the controller screen crashed the program and the system; removed from the menu until there is a
+  crash report. Players 5-8 didn't collide with 1-4; DSi music doesn't sound right; wants all areas open for a file
+  named ZELDA (not done yet).
+- Collision cause: `sub_0803E114` resets each Link's hit flags and timers for `unk0` (4) players, so 5-8's stayed set
+  after the first hit. Also their collision mask came from past a 4-entry table (0x08004FC8): they now take the kind
+  and mask of players 1-4 in the collision routine.
+- Tried and not enough: substituting kind/mask only inside the overlap test; the mask fix alone.
+- Tripped on: `fs_game`'s Switch copy is compiled without NONMATCHING, so the C needs `|| defined(PLATFORM_SWITCH)`.
+- Tested on the PC host: players 5 and 4 walking into the row push Links 1-4 and 5-8. PS2 builds, not run.
+- ZELDA unlock notes: progress is `gUnknown_0200B250[file].unk0` (header name at +8); `sub_08010E04` works out the open
+  areas (bits 0x10-0x80). The test inputs can't reach area select (quitting the tutorial restarts it).

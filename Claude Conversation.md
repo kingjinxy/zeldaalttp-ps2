@@ -30266,3 +30266,246 @@ PS2 now builds. The Switch build failed only because PS2 code generation left it
 
 - tool `ToolSearch`: 
 
+- tool `PushNotification`: 
+
+## Claude
+
+All three are done and committed. `make compare` is OK, and the Switch and PS2 builds both compile. **Copy both `fourswords.nro` and `port.gba`** from [build/switch/](build/switch/) to the SD card.
+
+**I also found and fixed a bug of mine: choosing Quit in the pause menu just resumed the game.** My input hook from last time caused it. Quit worked by faking a button combination, which the hook overwrote with the real buttons.
+
+1. **Pause for players 5–8:** they can now pause, and the menu appears on their own screen. On PC, I tested players 1, 5 and 8 in an eight-player game, and both Continue and Quit work.
+2. **Switch log:** it already recorded frame rate and sound gaps. Every 600 frames (about 10 s at full speed), it now also records:
+   - the player count, and whether you're in a stage or menus
+   - the number of late frames and the longest one
+   - sound gaps for that interval only, instead of running totals
+3. **Controller screen:** on the start screen, **A** now opens the Switch's own controller screen, and whoever joins is a player. **Y** still starts with a typed player count for solo testing, including handheld. I sent a mockup above; its second panel is drawn from memory, so the real screen will look different.
+
+**To check on hardware** (none of the Switch-side changes has run on one):
+- Does the controller screen appear, and does each controller get the right player number?
+- With only one controller joined, it should start a two-player game, using ZR or ZL for the second Link.
+- After an eight-player stage, quit and send me `log.txt` before relaunching, because each launch overwrites it. That will show whether eight players now reach 60 fps.
+
+The PS2 build includes the pause changes but hasn't been run.
+
+## User
+
+Do I need to do anything to use the DSi sound at this time?
+
+## Claude
+
+**Yes, two things:**
+
+1. **Copy your DSi file to the SD card once.** Put `reference/dsi/fsae.app` from the project folder in `sdmc:/switch/fourswords/`, next to `port.gba`, keeping the name `fsae.app`. It isn't part of the build output, so rebuilding doesn't require copying it again.
+2. **Select it.** On the start screen, press **X** until it shows **Sound: DSi music**. Each press cycles GBA → high quality → DSi music. The choice isn't saved, so pick it again each launch.
+
+If DSi music never appears in that cycle, the file wasn't found or couldn't be read, and `log.txt` will say `DSi music: no fsae.app`.
+
+You can also press X while playing, but DSi music then starts only at the game's next song change. It replaces the music in high-quality mode. It hasn't been checked on real hardware, so tell me if anything sounds off or the frame rate drops.
+
+## User
+
+Is the fsae.app the same as what I originally put in the VM shared folder?
+
+- tool `Bash`: Compare fsae.app with shared folder files
+
+## User
+
+[Request interrupted by user for tool use]
+
+## User
+
+Specifically the .app file
+
+## Claude
+
+Understood, I'll look only at the `.app` file.
+
+- tool `Bash`: Compare checksums of the .app files only
+
+## Claude
+
+Yes, they're identical (same checksum). `fsae.app` is your `The Legend of Zelda - Four Swords Anniversary Edition.app` under a shorter name.
+
+You can copy either one to `sdmc:/switch/fourswords/`. If you use the original from the shared folder, **rename it to `fsae.app`**, because the program only looks for that name.
+
+## User
+
+I tested on real hardware and noticed a few things: attempting to bring up the controller menu crashes the app and the Switch OS. Players 5-8 don't collide with 1-4. The DSi sound engine doesn't sound quite right (this can be fixed by checking against an emulator, probably MelonDS). I would like to have all the areas unlocked from the start for debugging purposes if the file chosen is named "ZELDA".
+
+## Claude
+
+Four things to work through. I'll start with the crash, then collisions, the ZELDA unlock, and what an emulator comparison for DSi sound would need.
+
+- tool `Bash`: Look for crash logs, melonDS, project notes
+
+- tool `Bash`: Search for four-player loops
+
+- tool `Bash`: Read latest log and collision-related code
+
+- tool `Bash`: Find asm loops over four players
+
+- tool `Bash`: Read player update and player tables
+
+- tool `Bash`: Locate the collision engine
+
+- tool `Bash`: Read collision ports and mask table
+
+- tool `Bash`: Dump Link collision fields in a stage
+
+- tool `Bash`: Find the players' collision mask table
+
+## Claude
+
+The cause is confirmed. The table giving each Link its "what I can touch" mask has only four entries, and players 5–8 read the program code that follows it. Finding who reads it:
+
+- tool `Bash`: Disassemble the table's reader
+
+- tool `Bash`: Disassemble the init that reads the table
+
+- tool `Bash`: Fix collision slots and test walking into Links
+
+## Claude
+
+The overlap test now matches, but the push response also reads the kind, so substituting it only during the test isn't enough. I'll give Links 5–8 the shared kind and mask on the entity itself.
+
+- tool `Bash`: Write slot kind to Links 5-8 and retest
+
+## Claude
+
+Still unchanged, so pushing isn't done by that engine alone. I'll trace which game function actually moves a Link when it's pushed.
+
+- tool `Bash`: Look at the runtime's trace facility
+
+- tool `Bash`: Check for gdb and write helpers
+
+- tool `Bash`: Get Link entity addresses
+
+- tool `Bash`: Trace which functions move a pushed Link
+
+- tool `ToolSearch`: 
+
+- tool `TaskStop`: 
+
+- tool `Bash`: Check no processes remain; view writer
+
+## Claude
+
+Still on the collision between players 5–8 and 1–4: the debugger was too slow, so I'm adding a temporary trace inside the PC build to find the function that moves a pushed Link.
+
+- tool `Bash`: View the runtime write function
+
+- tool `Bash`: Find the write function definition
+
+- tool `Bash`: Trace writers of the pushed Link's position
+
+- tool `Bash`: Match each write to its function
+
+- tool `Bash`: Capture call stacks of the push
+
+- tool `Bash`: Capture push call stacks during walk
+
+## Claude
+
+The push is a knockback state triggered by a collision hit. Next I'm checking whether player 5's overlaps register as hits at all.
+
+- tool `Bash`: Print hit flags while Links overlap
+
+- tool `Bash`: Print hit flags during the walk
+
+- tool `Bash`: Reset flags for eight players and retest
+
+- tool `Bash`: Recheck hit flags after the fix
+
+## Claude
+
+The replacement never took effect: this file's Switch copy is built with the original assembly for that function. Fixing the guard.
+
+- tool `Bash`: Rebuild with the guard fixed and retest
+
+## Claude
+
+**Links 5–8 now collide with 1–4 in both directions.** Walking player 5 into the row pushes the others along, just as player 1 does. Running stress tests and the PS2 build before committing.
+
+- tool `Bash`: Random-input tests and PS2 build
+
+- tool `Bash`: Inspect the flagged random run
+
+## Claude
+
+That flag is the read error I'd already seen before these changes, so it isn't new. Committing, then the ZELDA unlock.
+
+- tool `Bash`: Commit; search for save and unlock code
+
+- tool `Bash`: Search references for save layout
+
+- tool `Bash`: Search code for save variables
+
+- tool `Bash`: Read the reference's save format notes
+
+- tool `Bash`: Find code using the file headers
+
+- tool `Bash`: Read how progress bits are used
+
+- tool `Bash`: Read the area unlock computation
+
+- tool `Bash`: Screenshot the menus to find area select
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/pause/sel.png
+
+- tool `Bash`: Combine the menu screenshots taken
+
+- tool `Bash`: Combine screenshots
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/pause/sel.png
+
+- tool `Bash`: Quit the stage and look at the menus
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/pause/lob.png
+
+- tool `Bash`: Remove crashing screen, rebuild, document, commit
+
+- tool `PushNotification`: 
+
+## User
+
+[Request interrupted by user for tool use]
+
+## User
+
+Are we stuck?
+
+## Claude
+
+No, we're not stuck. The last command included a full rebuild, which takes a few minutes with nothing visible, and that probably looked like a hang. I have been slow on this round: finding the collision bug took many attempts.
+
+**Where your four items stand:**
+
+| Item | State |
+|---|---|
+| Players 5–8 not colliding | **Fixed and committed.** The game never reset their "I've been hit" flag, so each could only collide once. Tested on PC only. |
+| Controller screen crash | Not diagnosed. I was removing it from the A button so the build is safe to run. |
+| ZELDA unlocks all areas | Not done. I found where progress is stored, but my test inputs can't get past the tutorial to check an unlock. |
+| DSi sound | Not started. |
+
+**Your stop interrupted that last command partway.** The removal of the controller screen may be only partly built or uncommitted. So don't copy files from `build/switch/` until I've checked and rebuilt.
+
+**What would unblock the rest:**
+- **Crash:** the newest files in `atmosphere/crash_reports` or `atmosphere/fatal_reports` on the SD card, copied to the shared folder.
+- **ZELDA:** your `p1.sav` from `sdmc:/switch/fourswords/`, ideally from a game that has reached area select.
+- **DSi sound:** what sounds wrong to you. Comparing in melonDS would probably also need system files dumped from your DSi, since the Anniversary Edition is a DSi download title.
+
+Shall I check the interrupted step and finish the safe build? It's one rebuild, then I'll stop.
+
+## User
+
+Yes
+
+- tool `Bash`: Check what the interrupted step did
+
+## Claude
+
+The edit went in, nothing is still running, and nothing was committed. Rebuilding cleanly now.
+
+- tool `Bash`: Rebuild, smoke test, commit
+

@@ -1,4 +1,4 @@
-// The Switch's side of boot.c (devkitA64 + libnx; included by boot.c): the controller screen for the players (2-8; shared
+// The Switch's side of boot.c (devkitA64 + libnx; included by boot.c): a start menu for the player count (2-8; shared
 // world, as the PS2 build: player 1 works the menus, each player has a view in a stage), controllers, saves and a log
 // under sdmc:/switch/fourswords/. The ROM image there is portrom.py's port.gba, the user's own.
 // Controller n is player n. For one person: holding ZR makes controller 1 drive player 2 instead, and holding ZL makes
@@ -279,32 +279,14 @@ static void nx_frame(void)  // after each frame: the screens, then the keys for 
     }
 }
 
-// The Switch's own controller screen: everyone presses L+R, and the players are the controllers that joined (2 at
-// least: with one, ZR and ZL drive the others). 0: cancelled.
-static int choose_controllers(void)
-{
-    HidLaControllerSupportArg arg;
-    HidLaControllerSupportResultInfo info;
-    Result r;
-    hidLaCreateControllerSupportArg(&arg);
-    arg.hdr.player_count_min = 1;
-    arg.hdr.player_count_max = 8;
-    arg.hdr.enable_take_over_connection = 0;  // everyone joins afresh, so the screen always appears
-    r = hidLaShowControllerSupport(&info, &arg);
-    if (R_FAILED(r)) {
-        fprintf(stderr, "controller screen: 0x%x\n", r);
-        return 0;
-    }
-    return info.player_count < 2 ? 2 : info.player_count;
-}
+// The Switch's controller screen (hidLaShowControllerSupport) crashed the program and the system on real hardware
+// (2026-12-03): taken out until a crash report says why (git history has the call).
 
-// shortcut: a text screen in front of it, for the sound choice and for testing with a set count (handheld too, which
-// the controller screen doesn't allow for several players)
+// shortcut: a text menu, until the controller screen works
 static int menu(void)  // the player count, 0: quit
 {
     PadState pad;
     int n = 2, chosen = 0;
-    const char *note = "";
     padInitializeAny(&pad);
     consoleInit(NULL);
     while (!chosen && appletMainLoop()) {
@@ -317,21 +299,13 @@ static int menu(void)  // the player count, 0: quit
             n = n == 8 ? 2 : n + 1;
         if (down & (HidNpadButton_AnyDown | HidNpadButton_AnyLeft))
             n = n == 2 ? 8 : n - 1;
-        if (down & HidNpadButton_Y)
+        if (down & (HidNpadButton_A | HidNpadButton_Plus))
             chosen = n;
-        if (down & (HidNpadButton_A | HidNpadButton_Plus)) {
-            consoleExit(NULL);
-            if (!(chosen = choose_controllers()))
-                note = "The controller screen was closed or failed (see log.txt).";
-            consoleInit(NULL);
-        }
-        printf("\x1b[2J\x1b[3;3HFour Swords port"
-               "\x1b[6;3HA: choose controllers and start"
-               "\x1b[8;3HX: sound: %s (also while playing)"
-               "\x1b[11;3HTesting: D-pad sets players < %d >, Y starts with them."
-               "\x1b[12;3HOne controller: hold ZR to drive player 2, ZL to drive everyone."
-               "\x1b[14;3H%s",
-               sound_name(), n, note);
+        printf("\x1b[2J\x1b[3;3HFour Swords port - debug menu\x1b[6;3HPlayers: < %d >"
+               "\x1b[8;3HSound: %s"
+               "\x1b[10;3HD-pad: players    X: sound (also while playing)    A: start"
+               "\x1b[12;3HOne controller: hold ZR to drive player 2, ZL to drive everyone.",
+               n, sound_name());
         consoleUpdate(NULL);
     }
     consoleExit(NULL);
