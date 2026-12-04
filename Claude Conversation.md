@@ -31219,3 +31219,313 @@ All four work, so SaltyNX was the whole problem. I'll put the controller screen 
 
 - tool `Bash`: echo "- [SaltyNX crash](switch-saltynx.md) — it broke system screens from homebrew; check it first" >> /home/alex/.claude/projects/-home-alex-Documents-zeldaalt
 
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; echo "in HEAD: $(git show 'HEAD:Claude Conversation.md' | grep -c '192\.168\.1\.152')  now: $(grep -c '192\.168\.1\.152'
+
+## Claude
+
+The controller screen is restored and built; I'm now keeping your Switch's IP address out of the conversation log before committing.
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2 sed -i 's/192\.168\.1\.152/SWITCH_IP/g' "Claude Conversation.md" echo "left: $(grep -c '192\.168\.1\.152' 'Claude Convers
+
+## Claude
+
+The controller screen is back in the port, using the **X** variant you picked. It builds, `make compare` is OK, and it's committed. I haven't run this build on your Switch yet.
+
+Copy **both** `build/switch/fourswords.nro` and `build/switch/port.gba` to `sdmc:/switch/fourswords/`. Or send just the program over the network, if the matching `port.gba` is already there:
+
+```bash
+cd /home/alex/Documents/zeldaalttp-ps2
+/opt/devkitpro/tools/bin/nxlink -a SWITCH_IP -s build/switch/fourswords.nro
+```
+
+The `port.gba` has to come from the same build, and the program will tell you if it doesn't.
+
+**On the start menu:**
+- **A** opens the controller screen. Everyone presses L+R, then confirm.
+- **Y** skips it and starts with the player count set on the D-pad.
+- **X** changes the sound.
+
+Leave SaltyNX off for this. While saving the conversation log, I replaced your Switch's IP address with `SWITCH_IP` so it isn't committed.
+
+**While you're testing,** these are still open:
+1. **Players 5–8 collision:** does it now work on hardware?
+2. **DSi sound:** what sounds wrong (instruments, tempo, volume, missing notes), and on which track?
+3. **"ZELDA" unlock:** copy `p1.sav` from `sdmc:/switch/fourswords/` to the VM shared folder so I can work out the unlock data.
+
+## User
+
+I downloaded an .sps save file that is 100% complete to the Downloads folder. Check that
+
+- tool `Bash`: ls -la ~/Downloads /media/sf_VirtualBox_Shared_Folder | grep -iv '^d'; f=$(ls -t ~/Downloads/*.sps /media/sf_VirtualBox_Shared_Folder/*.sps 2>/dev/null | head -
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; python3 -I - <<'EOF' import struct d=open('/home/alex/Downloads/the-legend-of-zelda-a-link-to-the-past.28332.sps','rb').
+
+## Claude
+
+It's a GameShark save for the US game (`AZLE`) holding the full 8 KB of save data, which is the right size. Next I'll check that the port actually loads it.
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; sed -n 990,1075p
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; head -40 $S/paus
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; ls $S/zelda; gre
+
+- tool `Bash`: D=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/zelda; python3 -c " from PIL import Image fs=[600,1200,20
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/zelda/g.png
+
+## Claude
+
+The port started a new file, so it didn't accept the save as-is. GameShark dumps often store save data in reversed 8-byte blocks, so I'll try that.
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; D=$S/zelda pytho
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/zelda/h.png
+
+## Claude
+
+With the byte order swapped, the port loads it: three files named "Link" with full inventories. Next I'll check what Four Swords shows with it.
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; D=$S/zelda/long;
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/zelda/long/i.png
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; D=$S/zelda/far; 
+
+- tool `Read`: /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/zelda/far/j.png
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad tools/switch/boot
+
+## Claude
+
+**The save works.** It's for the US game, and once I reversed the byte order in each 8-byte block, the port (PC build) loaded it. All three files appear as "Link" with 20 hearts, full inventory and 999 on the Four Swords side.
+
+**What I haven't checked:** whether all Four Swords areas are open. My recorded test inputs go straight into a stage and never reach area selection.
+
+The converted save is in the VM shared folder at `full_save/p1.sav`. To try it:
+
+1. On the SD card, go to `sdmc:/switch/fourswords/` and **rename your current `p1.sav`** (for example to `p1.sav.mine`) so you don't lose it.
+2. Copy the new `p1.sav` there.
+3. Start the game, pick a file, go into Four Swords and get to area selection.
+
+**Tell me which areas are open.** If they all are, this save gives me what I need for the "ZELDA" unlock. I can compare its progress data with a fresh file and have the port apply those values when the file is named ZELDA. If you quit a stage and only land back in the same one, tell me that too.
+
+Each player has their own save (`p1.sav` to `p8.sav`). Player 1 works the menus, so `p1.sav` should be enough for this test.
+
+## User
+
+All areas are unlocked. Quitting from the pause menu works correctly. I noticed that collision works correctly for P5-8 now, but you can't pick them up and throw them.
+
+## Claude
+
+Good, both of those are confirmed on hardware. I'll look at the lifting and throwing of players 5–8 first; the save also unblocks the "ZELDA" unlock afterwards.
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; grep -n "Step 10[01]" -A25 "docs/Running Walkthrough.md" | head -60; grep -rniE "lift|throw|carr(y|ied)|pick(ed)? ?up" s
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; sed -n 5060,5130p src/file_select.c; grep -nE "type == 1\b" src/*.c | head -60; grep -nE "(unk0xA|unkA|unk10|unk3C) *(<|
+
+## Claude
+
+The collision fix doesn't cover lifting, so there's a separate piece of code that only knows about four players. I'll find it.
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; grep -n "unk6C\b\|->unk6C\|unk6C =" src/file_select.c src/fs_game.c src/rom2.c src/rom3*.c | head -40; grep -ln "03006A3
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; cat > /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/find.py <<'EO
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; for f in file_select/sub_08014E60 file_select/sub_08014958; do echo "=== $f"; grep -nE "cmp r[0-9], #0?x?[34]$|cmp r[0-9
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; python3 - <<'EOF' import glob,re for f in glob.glob('asm/non_matching/*/*.inc'):     t=open(f).read()     s58=len(re.fin
+
+## Claude
+
+**Noted: all areas are open, pause-menu Quit works, and players 5–8 now collide on real hardware.**
+
+**Picking up and throwing players 5–8 is still broken, and I haven't found the cause yet.** I searched the decompiled code for the lift logic and didn't turn it up; much of the player code is still assembly.
+
+My suspicion, not yet confirmed, is that it's the same kind of limit as collision: a table or loop with room for only four players. My collision fix may also play a part, because it makes player 5 look like player 1 to the collision system, 6 like 2, and so on.
+
+The reliable way to find it is to have player 1 lift player 2 in the PC build, record which code changes player 2's state, then try the same on player 5. That takes a test script that lines two Links up, but needs nothing from you. Knowing these would help:
+- **Which direction fails?** Can players 1–4 not lift 5–8, can 5–8 not lift anyone, or both?
+- **Which button do you press to lift?**
+
+**The "ZELDA" unlock is now straightforward.** Your full save shows what an unlocked file looks like. I can compare it with a fresh one and have the port apply the area progress when the file is named ZELDA, without giving you the full inventory.
+
+I'll take the lifting bug first and then ZELDA, unless you'd rather have the unlock first so it's easier to test areas.
+
+## User
+
+Players 1-4 can't lift 5-8, but 5-8 can lift 1-4. Press R to lift a character, and again to throw. I've saved DSi firmware files to the shared folder, and am ready to install MelonDS. The DSi music doesn't sound quite right, and I'm guessing it's because we don't run the sound engine quite right.
+
+## Claude
+
+Two things to do: the lifting bug, and the DSi sound comparison. I'll start by looking at the firmware files and at what the code does with a carried player.
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; ls -latr /media/sf_VirtualBox_Shared_Folder | tail -12; which melonDS melonds; flatpak list 2>/dev/null | grep -i melon;
+
+- tool `Bash`: S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad which 7z 7za bsdtar; mkdir $S/melon $S/dsinand && cd $S/m
+
+- tool `Bash`: S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad 7z e -y -o$S/dsinand /media/sf_VirtualBox_Shared_Folder/i
+
+## Claude
+
+**melonDS 1.1 is downloaded, but DSi mode needs a few more files.** The NAND archive is good: the USA image has the footer melonDS requires. It doesn't contain the BIOS or firmware, and I didn't see them in the shared folder.
+
+**Files still needed**, dumped from your DSi (usually named like this):
+- `bios7i.bin` (DSi ARM7 BIOS)
+- `bios9i.bin` (DSi ARM9 BIOS)
+- `firmware.bin` (DSi firmware)
+
+**Getting the game into the NAND:** melonDS installs it from your `.app` using its title manager, which also needs the title's small `.tmd` metadata file. If you have `title.tmd` from your dump, please copy it over too. melonDS can also fetch it from Nintendo's server, but I'd ask you before doing that.
+
+**What to listen for:** so I compare the right thing, which track sounds wrong, and how? For example instrument tone, missing or cut-off notes, tempo, balance, echo or panning.
+
+**Lifting:** thanks, that detail narrows it a lot. Since players 5–8 can lift 1–4 but not the other way round, the problem is in how **5–8 are recognised as something that can be lifted**, not in the R button or the lifting action. It isn't fixed yet. My collision change affects exactly how those Links are identified, so I'll check that first by having player 1 lift player 2, then player 5, in the PC build and seeing where the two differ. I'll do that next, since it doesn't depend on the DSi files.
+
+## User
+
+I have the BIOS files in there too now. If downloading could just be wget, let me know what to run
+
+- tool `Bash`: ls -latr /media/sf_VirtualBox_Shared_Folder | tail -8
+
+- tool `Bash`: S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; mkdir $S/dsibios; unzip -o -d $S/dsibios "/media/sf_Virt
+
+- tool `Bash`: S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; mkdir $S/dsibios/in; unzip -o -d $S/dsibios/in "$S/dsibi
+
+## Claude
+
+The BIOS files are there. `bios7i.bin` and `bios9i.bin` are both present at the right size. The zip has **no `firmware.bin`**, though. I'll try melonDS without it and tell you if it refuses.
+
+Yes, the title metadata is a plain download. Your `.app` identifies itself as title `000300044b513945` (`KQ9E`). Run this in a VM terminal:
+
+```bash
+wget -O "/media/sf_VirtualBox_Shared_Folder/title.tmd" \
+  http://nus.cdn.t.shop.nintendowifi.net/ccs/download/000300044b513945/tmd
+```
+
+This fetches only a few kilobytes of metadata from Nintendo's download server, with nothing about you in the request beyond what any download sends. I haven't tried the address, so I don't know if the server still answers.
+
+Once it's saved, I'll check that it matches your `.app`: the metadata holds a checksum of the app it belongs to, and yours is `e0a0086d…`. If the latest version doesn't match, there are numbered older versions we can ask for.
+
+If `wget` fails, send me the error.
+
+## User
+
+Successfully saved
+
+- tool `Bash`: python3 -I -c " import struct d=open('/media/sf_VirtualBox_Shared_Folder/title.tmd','rb').read() print(len(d), d[0x18c:0x194].hex(), 'version', struct.unpack_fr
+
+## Claude
+
+The metadata **matches your `.app` exactly**: same title ID, size and checksum, and it's the only version needed.
+
+Everything for the comparison is now here except `firmware.bin`:
+
+| Item | State |
+|---|---|
+| melonDS 1.1 | downloaded |
+| DSi BIOS (ARM7 and ARM9) | present |
+| DSi NAND (USA) | present, in the right format |
+| Game and its metadata | present and matching |
+| DSi firmware | missing; I'll see whether melonDS needs it |
+
+**Next, for the sound,** I'll set melonDS up hidden and muted, install the game into a copy of the NAND, record its music, and compare that with what our engine plays for the same song.
+
+It would help a lot to know **which music sounds wrong and how**, for example the title or stage theme; instruments, tempo, missing notes, volume or echo. Without that I'll start with the title music and compare everything.
+
+**The lifting bug for players 5–8 is also still open.** I have your description (R to lift and throw, and only the 1–4 → 5–8 direction fails), but no fix yet. I'd do it before the sound work, since it's likely the smaller job. Say if you'd rather I start with the sound.
+
+## User
+
+I have an emulation setup zip in the folder now. Check that for firmware
+
+- tool `Bash`: cd /media/sf_VirtualBox_Shared_Folder; ls -latr | tail -4; for f in *mulat*.zip *mulat*.7z *etup*.zip; do [ -f "$f" ] && { echo "== $f"; 7z l "$f" | grep -iE "f
+
+## Claude
+
+**There's no `firmware.bin` in that zip.** It's a setup for a different emulator, no$gba. It has the same BIOS files and a NAND image of its own, but no separate firmware file.
+
+I wouldn't go looking for more yet. melonDS can generate a stand-in firmware itself, and I don't know whether that's accepted in DSi mode. The quickest way to find out is to try it.
+
+So unless you'd like otherwise, my order is:
+1. **Lifting bug** for players 5–8.
+2. **melonDS:** boot DSi mode with what we have. If it insists on firmware, I'll tell you exactly what it asks for. Then install the game and record its music.
+3. **"ZELDA" unlock.**
+
+If the sound matters most to you right now, tell me and I'll start with melonDS.
+
+## User
+
+Let's do the lifting bug
+
+## Claude
+
+I'll reproduce it in the PC build: line the Links up, have player 4 lift player 3 (should work) and then player 5 (should fail), and trace both.
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad grep -n "read_inp
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; D=$S/lift; mkdir
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; D=$S/lift python
+
+## Claude
+
+Player 6 lifting player 4, and 5 lifting 2, both work here, matching what you saw. Now the failing direction with different pairs:
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; D=$S/lift (cat $
+
+## Claude
+
+Reproduced: players 1, 4 (two ways) can't lift 7, 6 or 8, while 7 lifts 1 and 6 lifts 4. Next I'll catch the code that puts a Link into the "being lifted" state.
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; D=$S/lift cp too
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; D=$S/lift cat > 
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; D=$S/lift printf
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; D=$S/lift cp too
+
+## Claude
+
+The lift is applied by the routine around `0x08007F10`–`0x080080A0`. Reading it:
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; arm-none-eabi-objdump -d zeldaalttp.elf --start-address=0x08007F10 --stop-address=0x08008130 | cut -c11- | tail -n +7; g
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2/asm/non_matching/rom1; cat sub_08007F10.inc sub_08008010.inc sub_08008044.inc 2>/dev/null; for f in sub_08007804 sub_0800
+
+## Claude
+
+The lift code searches a list of liftable things (`0x03006830`, with its count at `0x03000838`). I'll find who adds Links to it.
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; grep -rniE "(0x)?0*3006830|(0x)?0*3000838" src include asm ld*.ld *.ld *.txt tools/switch tools/ps2 --exclude-dir=auto 2
+
+- tool `Bash`: cat asm/non_matching/rom1/sub_080077D0.inc; sed -n 2455,2500p src/fs_game.c; grep -rn "sub_080077D0" src asm/*.s asm/non_matching tools/switch/boot.c | grep -v 
+
+- tool `Bash`: for f in sub_080078EC sub_080035B4 sub_08003920 sub_080078B0; do echo "== $f"; p=$(ls asm/non_matching/*/$f.inc 2>/dev/null); if [ -n "$p" ]; then cat $p; else 
+
+## Claude
+
+Found it. `sub_080078EC`, which searches for a Link to lift, starts at `movs r3, #3` and only checks players 1–4. I'll check what else it relies on and how the ports patch assembly like this.
+
+- tool `Bash`: arm-none-eabi-objdump -d zeldaalttp.elf --disassemble=sub_08001D60 | cut -c11- | tail -n +7; grep -rn "sub_080078EC\|sub_08007840" src/*.c asm/non_matching | gr
+
+- tool `Bash`: S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad python3 - <<EOF import struct r=open('$S/sw2/port/port.gb
+
+## Claude
+
+The table behind it already has room for all eight players, so only the loop count is wrong. Before patching, I'll check the three other routines that walk that table.
+
+- tool `Bash`: for r in "0x08001880 0x080018d8" "0x080042f0 0x08004350" "0x08005570 0x080055c0"; do set -- $r; echo "== $1"; arm-none-eabi-objdump -d zeldaalttp.elf --start-ad
+
+## Claude
+
+The other three just look up one given player, so `sub_080078EC` is the only one with a four-player limit. The fix is that one count, patched into the port's copy of the ROM.
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad python3 - <<'EOF'
+
+## Claude
+
+Players 1–4 can now lift 5–8 in the PC build, and a second press of R releases them. I'll record it and commit.
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad cat >> "docs/Runn
+

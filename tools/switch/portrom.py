@@ -62,6 +62,9 @@ for i, v in enumerate(rows + [r + 0x28 for r in rows] + blocks):
     rom[TABLES - 0x08000000 + 4 * i:TABLES - 0x08000000 + 4 * i + 4] = v.to_bytes(4, "little")
 
 overrides, veneers = [], []
+# sub_080078EC (the Link that R would lift) tries players 3..0: `movs r3, #3` becomes #7 (the record table has 8)
+assert rom[0x78EC:0x78EE] == b"\x03\x23"
+rom[0x78EC] = 7
 assert rom[0x427334:0x427338] == open("baserom.gba", "rb").read()[0x427334:0x427338]  # the "choose a game" mode handler
 rom[0x427334:0x427338] = (0x087E0020 | 1).to_bytes(4, "little")  # FS only (src/fs_only.c): the host starts Four Swords
 for name, (at, defines, funcs) in CHANGED.items():

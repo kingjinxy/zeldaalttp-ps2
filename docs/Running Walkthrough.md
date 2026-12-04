@@ -2262,3 +2262,14 @@ SaltyNX off, the plain call, both `ForSystem` variants and the keyboard all retu
 
 The start menu opens the controller screen again (A), now with `hidLaShowControllerSupportForSystem(..., false)`;
 Y still starts with the D-pad's count. The `APPLET_DIAG` code is removed. Built; not yet run on the console.
+
+## Step 103: players 1-4 can lift players 5-8 (2026-12-03)
+
+- User on hardware: the controller screen works, pause-menu Quit works, 5-8 collide; 5-8 could lift 1-4, but not the
+  other way round (R lifts, R again throws). A full save (GameShark `.sps`, each 8-byte block reversed to make `pN.sav`)
+  opens every area.
+- Found with a gdb watchpoint on the lifted Link's state byte (entity +0x14), then reading the callers:
+  `sub_080078EC`, which looks for the Link to lift, counts players 3..0. Its pointer table already has 8 entries.
+  `portrom.py` patches the `movs r3, #3` at 0x080078EC to 7.
+- Tested on the PC host (8 players): 1 lifts 7 and releases, 4 lifts 8, 6 still lifts 4. Not yet run on the console.
+- The PS2 build has the same limit (not patched).
