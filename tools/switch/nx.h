@@ -3,7 +3,9 @@
 // under sdmc:/switch/fourswords/. The ROM image there is portrom.py's port.gba, the user's own.
 // Controller n is player n. For one person: holding ZR makes controller 1 drive player 2 instead, and holding ZL makes
 // it drive every player at once (obstacles that need two Links). Quit with the HOME button.
+#include <stdarg.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #pragma push_macro("eeprom")  // boot.c's shorthand for the running player's; here it's each player's member
 #undef eeprom
@@ -282,12 +284,65 @@ static void nx_frame(void)  // after each frame: the screens, then the keys for 
 // The Switch's controller screen (hidLaShowControllerSupport) crashed the program and the system on real hardware
 // (2026-12-03): taken out until a crash report says why (git history has the call).
 
+#ifdef APPLET_DIAG  // EXTRA=-DAPPLET_DIAG tools/switch/nro.sh: find out why the controller screen crashes
+static int sLink = -1;  // to nxlink -s on the PC, when it sent the program
+
+static void step(const char *fmt, ...)  // one line, out before the next step runs: over the network and onto the card
+{
+    char line[160];
+    va_list ap;
+    FILE *f;
+    int n;
+    va_start(ap, fmt);
+    n = vsnprintf(line, sizeof line - 1, fmt, ap);
+    va_end(ap);
+    n = n < 0 ? 0 : n > (int)sizeof line - 2 ? (int)sizeof line - 2 : n;
+    line[n++] = '\n';
+    if (sLink >= 0)
+        write(sLink, line, n);
+    if ((f = fopen(DIR_ "diag.txt", "a"))) {
+        fwrite(line, 1, n, f);
+        fclose(f);
+        fsdevCommitDevice("sdmc");
+    }
+    svcSleepThread(300000000);  // time for the line to leave before a crash
+}
+
+static void controller_test(int libnxDefaults)
+{
+    HidLaControllerSupportArg arg;
+    HidLaControllerSupportResultInfo info = {0};
+    Result r;
+    step("test %s: applet type %d, system version %08x", libnxDefaults ? "defaults" : "as crashed",
+         (int)appletGetAppletType(), hosversionGet());
+    consoleExit(NULL);
+    step("console closed");
+    hidLaCreateControllerSupportArg(&arg);
+    if (!libnxDefaults) {
+        arg.hdr.player_count_min = 1;
+        arg.hdr.player_count_max = 8;
+        arg.hdr.enable_take_over_connection = 0;
+    }
+    step("calling hidLaShowControllerSupport: min %d max %d take over %d", arg.hdr.player_count_min,
+         arg.hdr.player_count_max, arg.hdr.enable_take_over_connection);
+    r = hidLaShowControllerSupport(&info, &arg);
+    step("returned 0x%x, %d players", r, info.player_count);
+    consoleInit(NULL);
+    step("console open again");
+}
+#endif
+
 // shortcut: a text menu, until the controller screen works
 static int menu(void)  // the player count, 0: quit
 {
     PadState pad;
     int n = 2, chosen = 0;
     padInitializeAny(&pad);
+#ifdef APPLET_DIAG
+    if (R_SUCCEEDED(socketInitializeDefault()))
+        sLink = nxlinkConnectToHost(false, false);
+    step("diagnostic menu, nxlink %s", sLink >= 0 ? "connected" : "not connected");
+#endif
     consoleInit(NULL);
     while (!chosen && appletMainLoop()) {
         u64 down;
@@ -301,11 +356,20 @@ static int menu(void)  // the player count, 0: quit
             n = n == 2 ? 8 : n - 1;
         if (down & (HidNpadButton_A | HidNpadButton_Plus))
             chosen = n;
+#ifdef APPLET_DIAG
+        if (down & HidNpadButton_Minus)
+            controller_test(0);
+        if (down & HidNpadButton_L)
+            controller_test(1);
+#endif
         printf("\x1b[2J\x1b[3;3HFour Swords port - debug menu\x1b[6;3HPlayers: < %d >"
                "\x1b[8;3HSound: %s"
                "\x1b[10;3HD-pad: players    X: sound (also while playing)    A: start"
                "\x1b[12;3HOne controller: hold ZR to drive player 2, ZL to drive everyone.",
                n, sound_name());
+#ifdef APPLET_DIAG
+        printf("\x1b[15;3HDIAGNOSTIC: - controller screen as it crashed   L: with libnx defaults");
+#endif
         consoleUpdate(NULL);
     }
     consoleExit(NULL);
