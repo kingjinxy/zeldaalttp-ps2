@@ -17,7 +17,7 @@ from moved import moved  # noqa: E402
 CHANGED = {  # file: (where its compiled copy goes, extra defines, the functions taken from it)
     "fs_game": (0x08710000, [], ["sub_080383F0", "sub_08039D64", "sub_08052A88", "sub_08052B88", "sub_08052C0C",
                                  "sub_08055A08", "sub_0805BF9C", "sub_08037750", "sub_0803DD94",
-                                 "sub_0803781C"]),
+                                 "sub_0803781C", "sub_0803E114"]),
     "file_select": (0x08780000, ["-DNONMATCHING"], ["sub_08012824", "sub_0802D9A8", "sub_0802DB24", "sub_0802DC2C"]),
 }
 HOOKS = {"ps2_as_player": 0x087E0000, "ps2_as_player_end": 0x087E0010, "ps2_port_keys": 0x087E0030}  # the host's (boot.c)

@@ -2457,7 +2457,7 @@ void sub_0803E048(struct Entity *this)
         sub_080074C0(this);
 }
 
-#ifdef NONMATCHING
+#if defined(NONMATCHING) || defined(PLATFORM_SWITCH)
 // Per-frame player bookkeeping: counts down the players' timers (unk14, entity +0x72, +0x8A), resets the
 // per-frame flags, updates each player (sub_08003130), advances an active +0x70 counter; then sub_0801276C(1)
 extern u8 gUnknown_03000838;
@@ -2468,7 +2468,12 @@ void sub_0803E114(void)
     u8 *e;
 
     gUnknown_03000838 = 0;
+#if defined(PLATFORM_PS2) || defined(PLATFORM_SWITCH)
+    // eight players: unk0 stays 4, and without this 5-8's hit flags and timers are never reset (no record: no Link)
+    for (i = 0; i < 8; i++) {
+#else
     for (i = 0; i < gUnknown_03006C80.unk0; i++) {
+#endif
         p = &gUnknown_03006A30[i];
         if (p->unk28 == NULL)
             continue;

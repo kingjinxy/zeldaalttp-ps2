@@ -254,16 +254,27 @@ static void arm_collide(void)  // sub_080007C4
     } while (n != head);
 }
 
+// Players 5-8 (more than the game's four): a Link's kind is 2 * form and its mask comes from a table of four
+// (0x08004FC8), so they get code bytes as a mask and kinds that belong to other objects. Their Links take the kind and
+// mask of players 1-4 (form & 3) instead; the two Links of a slot (1 and 5, ...) are matched by hand.
+// shortcut: items used by players 5-8 keep their own kind; give them the slot too if they don't hit or get hit
 static void arm_near(u32 e)  // sub_080008A8
 {
     u32 count = 0;
     if (R8(e + 0x3C) >= 0x80) {
-        u32 mask = R16(e + 0x5C), fl = R16(e + 0x50);
+        int link = R8(e + 8) == 1, form = R8(e + 10);
+        u32 mask, fl = R16(e + 0x50);
+        if (link && form >= 4) {
+            W8(e + 0x3C, 0x80 | (form & 3) << 1);
+            W16(e + 0x5C, R16(0x08004FC8 + 2 * (form & 3)));
+        }
+        mask = R16(e + 0x5C);
         u16 x = R16(e + 0x32) + 0x38, y = R16(e + 0x36) + 0x38;
         u32 head = R32(0x02016D50), n = head;
         do {
             u32 o = R32(n + 8);
-            if (o && R8(o + 0x3C) >= 0x80 && (R32(0x08137B10 + 4 * (R8(o + 0x3C) & 15)) & mask) &&
+            int other = o && link && R8(o + 8) == 1 && R8(o + 10) != form && (R8(o + 10) & 3) == (form & 3);
+            if (o && R8(o + 0x3C) >= 0x80 && ((R32(0x08137B10 + 4 * (R8(o + 0x3C) & 15)) & mask) || other) &&
                 (u16)(x - R16(o + 0x32)) < 0x71 && (u16)(y - R16(o + 0x36)) < 0x71 && ((fl & R16(o + 0x50)) >> 14) &&
                 o != e) {
                 count++;
