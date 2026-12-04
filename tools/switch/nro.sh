@@ -10,7 +10,7 @@ F="$ARCH -O2 -ffunction-sections -D__SWITCH__ -I$DKP/libnx/include -I$R/include 
 # the ROM image this code was translated from (SWDIR/../port/port.gba, as build.sh lays them out): checked at start
 P="$S/../port/port.gba"
 F="$F -DPORT_SUM=$(python3 -c "import struct,sys; d=open(sys.argv[1],'rb').read(); print(sum(struct.unpack('<%dI' % (len(d)//4), d)) & 0xFFFFFFFF)" "$P")u"
-F="$F $EXTRA"  # e.g. EXTRA=-DAPPLET_DIAG
+F="$F $EXTRA"  # extra compiler flags
 G="-I$M/include -I$M/src -include mgba/flags.h -DNDEBUG"
 $CC $F $G -Wall -Wno-unused-function -fno-strict-aliasing -c "$R/tools/switch/boot.c" -o "$O/boot.o"
 for f in "$M"/src/gba/renderers/*.c "$R/src/ps2/mgba_stubs.c"; do $CC $F $G -w -c "$f" -o "$O/$(basename "$f" .c).o"; done

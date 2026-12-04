@@ -30509,3 +30509,713 @@ The edit went in, nothing is still running, and nothing was committed. Rebuildin
 
 - tool `Bash`: Rebuild, smoke test, commit
 
+## Claude
+
+The safe build is ready and committed. **Copy both `fourswords.nro` and `port.gba`** from [build/switch/](build/switch/).
+
+- **Start screen:** it's the text menu again, with the D-pad choosing the player count and **A** starting. The controller screen is gone until I know why it crashed.
+- **Collision:** players 5–8 should now collide with 1–4.
+- **Checked:** `make compare` is OK, and an eight-player stage runs on the PC host. This build hasn't run on a Switch, and the PS2 build hasn't been run.
+
+I'm stopping here as agreed. When you have them, these will let me continue:
+
+1. The newest crash or fatal report from the SD card.
+2. Your `p1.sav`, for the ZELDA unlock.
+3. A description of what sounds wrong with the DSi music.
+
+## User
+
+It seems like there isn't a crash report written when this happens. Is there a way we can remotely debug the Switch?
+
+- tool `Bash`: Check for debugging tools and VM network
+
+## Claude
+
+**Yes, and this VM already has what's needed:** devkitPro's `gdb` and `nxlink` are installed, and the VM looks to be on your home network (`192.168.1.222`). The Switch setup below is from memory, so check it against Atmosphère's documentation.
+
+**Option 1: Atmosphère's built-in GDB stub (the real debugger)**
+1. In `atmosphere/config/system_settings.ini` on the SD card, add:
+   ```
+   [atmosphere]
+   enable_standalone_gdbstub = u8!0x1
+   ```
+2. Reboot, connect the Switch to Wi-Fi, and send me its IP address.
+3. I connect from the VM (port 22225), attach to the program, and you open the controller screen.
+
+That should show where our program stops, with a call stack. If the fault is inside a system process instead, we may only see our side of the call before the connection drops.
+
+**Option 2: `nxlink` (simpler)**
+It sends a new build over Wi-Fi from the homebrew menu and can stream log messages back. It saves swapping the SD card, but it isn't a debugger.
+
+**Safety:** only do this if your setup blocks the Switch from reaching Nintendo's servers (emuMMC with DNS blocking, for example). Going online with a modded console risks a ban. Turn the GDB setting off afterwards.
+
+**One question that may explain the crash:** how do you launch the program, through the **Album** or by **holding R while starting a game**? Album mode runs it with fewer resources and as a system applet, and I suspect opening another system screen from there could fail. If you've been using Album, try the other way for everything else too.
+
+For the test, I'd make a separate diagnostic build with the controller screen restored behind its own button, writing a log line to the SD card before and after each step. That tells us something even if the debugger drops. **Shall I build it?**
+
+## User
+
+Let's go with option 2
+
+## Claude
+
+Building the diagnostic version now. It restores the exact call that crashed and reports each step over `nxlink` and to the SD card.
+
+- tool `Bash`: Build the controller screen diagnostic
+
+- tool `Bash`: Verify matching build and commit
+
+## Claude
+
+The diagnostic build is ready: [build/switch-diag/fswdiag.nro](build/switch-diag/fswdiag.nro). It compiles and is committed, but hasn't been run on a Switch.
+
+**To run it**
+1. Make sure the latest `port.gba` from [build/switch/](build/switch/) is in `sdmc:/switch/fourswords/`.
+2. Open the homebrew menu by **holding R while starting a game**, and press **Y** to start NetLoader. It shows the Switch's IP address.
+3. In a terminal on the VM, run this with that address:
+   ```
+   cd /home/alex/Documents/zeldaalttp-ps2
+   /opt/devkitpro/tools/bin/nxlink -a SWITCH_IP -s build/switch-diag/fswdiag.nro
+   ```
+   Leave it open; the log lines appear there. Or give me the IP address and I'll run it while you hold the Switch.
+4. On the start screen, press **−** to open the controller screen exactly as it crashed.
+5. If it survives, or after a reboot and relaunch, press **L** to try it with libnx's default settings.
+
+**What to send back**
+- The terminal output, and `sdmc:/switch/fourswords/diag.txt`. The file survives a crash and keeps adding to earlier runs.
+- What you saw on screen at the moment it failed.
+- If you have time, repeat from the **Album** homebrew menu. A difference between the two would be a strong clue.
+
+Each step pauses briefly so its line gets out before the next one runs. The last line tells us how far it got. If nothing arrives in the terminal but the program runs, check the VM's firewall; `diag.txt` is written either way.
+
+The same network warning applies: keep the Switch blocked from Nintendo's servers while it's on Wi-Fi.
+
+## User
+
+Pressing the - button crashes the Switch, and the terminal has this log:
+
+<pasted_content id="18f4">
+Sending fswdiag.nro, 16719928 bytes
+6822598 sent (40.81%), 567 blocks
+starting server
+server active ...
+diagnostic menu, nxlink connected
+test as crashed: applet type 0, system version 00170001
+console closed
+calling hidLaShowControllerSupport: min 1 max 8 take over 0
+</pasted_content id="18f4">
+
+## Claude
+
+That narrows it down. The last line shows **the crash happens inside the system call itself**: our program asks for the controller screen and never gets control back. It was running as a full application (type 0) on system 23.0.1, so Album mode isn't the explanation.
+
+I'll build a tiny program that does nothing but open that screen. It will show whether our program or the Switch setup is at fault.
+
+- tool `Bash`: Build a minimal controller screen test
+
+## Claude
+
+Run this the same way, with NetLoader started (**Y**) on the Switch:
+
+```
+cd /home/alex/Documents/zeldaalttp-ps2
+/opt/devkitpro/tools/bin/nxlink -a SWITCH_IP -s build/switch-diag/laonly.nro
+```
+
+Press **A** to open the controller screen. If it works, **+** quits.
+
+| Result | What it means | Next step |
+|---|---|---|
+| It crashes too | The problem isn't our program. It's libnx, Atmosphère or this system version. | Check your versions and search GitHub for reports of it. |
+| It works | Something in our program upsets the call. | Add our pieces to the tiny program one at a time to find which. |
+
+Two more things that would help:
+- **Does the system's own screen work?** From the HOME menu, open Controllers, then Change Grip/Order. If that fails too, homebrew isn't involved at all.
+- **Which Atmosphère version are you on?** It's shown in System Settings next to the system version. System 23.0.1 is recent, so an out-of-date Atmosphère or libnx is a real possibility.
+
+You can also press **L** in `fswdiag.nro` to try the default settings there, but the tiny program is the more useful test.
+
+## User
+
+The system's own screen does work. I have system version 23.0.1 and AMS 1.12.1.
+
+## Claude
+
+The system's own screen working rules out the hardware. While you run the tiny test, I'll check GitHub for version problems.
+
+- tool `Bash`: Check libnx and Atmosphère versions and reports
+
+## Claude
+
+Your versions don't look like an obvious cause:
+
+- **libnx:** this VM has 4.12.0, the latest release.
+- **Atmosphère:** 1.12.1 is one release behind 1.12.2. That newer release appears aimed at system 23.5.0, going by its notes, so I wouldn't expect updating to fix this on 23.0.1.
+- **Known reports:** a quick GitHub issue search found nothing relevant. That doesn't mean nobody has hit it.
+
+Since the system's own screen works, the **`laonly.nro` result** now decides where to look:
+
+```
+/opt/devkitpro/tools/bin/nxlink -a SWITCH_IP -s build/switch-diag/laonly.nro
+```
+
+Press **A** once NetLoader has loaded it. Tell me whether it crashes or shows `returned …`, and paste the terminal output. If it crashes too, I'd keep the text menu and drop the controller screen for now, since the problem would be outside our code.
+
+## User
+
+My switch IP is SWITCH_IP. For convenience, can you write the commands with that from now on?
+
+- tool `Write`: /home/alex/.claude/projects/-home-alex-Documents-zeldaalttp-ps2/memory/switch-ip.md
+
+- tool `Bash`: Add the memory index line
+
+## Claude
+
+Will do. Here are the commands, run from the project folder with NetLoader started (**Y** in the homebrew menu) on the Switch.
+
+The tiny controller screen test, which is the next one to run:
+
+```
+/opt/devkitpro/tools/bin/nxlink -a SWITCH_IP -s build/switch-diag/laonly.nro
+```
+
+The full diagnostic build, if needed again:
+
+```
+/opt/devkitpro/tools/bin/nxlink -a SWITCH_IP -s build/switch-diag/fswdiag.nro
+```
+
+I've saved the address, so later sessions will use it too.
+
+## User
+
+The tiny controller screen test appears to have crashed too
+
+## Claude
+
+That points away from our program. The tiny test does nothing but open that screen with libnx's default settings, so **the fault is most likely between libnx, Atmosphère or hbloader, and system 23.0.1**. I can't tell which of those it is. If the terminal's last line was `calling, applet type …` with no `returned`, that confirms it; please paste it if it says anything else.
+
+**My recommendation: drop the controller screen for now.** The normal build in [build/switch/](build/switch/) already has it removed, so you have nothing to change. The text menu does the same job.
+
+If you want to pursue it later:
+- **Update Atmosphère to 1.12.2** and rerun `laonly.nro`. I don't expect it to help, and back up your SD card first.
+- **Report it to libnx on GitHub.** The tiny program is an ideal reproduction. I can draft the report with your versions for you to review and post. It wouldn't include your IP address or anything about the project.
+
+For what's left from your hardware test:
+1. **Collision:** does it work for players 5–8 with the latest build?
+2. **ZELDA unlock:** can you copy `p1.sav` from `sdmc:/switch/fourswords/` to the shared folder?
+3. **DSi sound:** what sounds wrong to you?
+
+## User
+
+<pasted_content id="18f4">
+Sending laonly.nro, 225280 bytes
+92044 sent (40.86%), 9 blocks
+starting server
+server active ...
+calling, applet type 0
+</pasted_content id="18f4">
+
+## Claude
+
+That confirms it: the call goes in and never returns, even in a program that does nothing else. **Our code isn't the cause**, so we'll stay with the text menu.
+
+The open items are checking collision with the latest build, your `p1.sav` for the ZELDA unlock, and a description of the DSi sound problem. If you'd like the libnx bug report drafted too, just say so.
+
+## User
+
+Are there any other switch homebrew programs that call the controller menu?
+
+## Claude
+
+I'll search GitHub for them.
+
+- tool `Bash`: Search GitHub for programs using the call
+
+## Claude
+
+Several do. I'll look at how they call it, since they may do something differently.
+
+- tool `Bash`: Compare how other programs call it
+
+## Claude
+
+There's a useful lead. Several programs use the same plain call we did, but at least two use a different one, `hidLaShowControllerSupportForSystem`. I'll check whether they explain why.
+
+- tool `Bash`: Read Breeze's comments on the call
+
+- tool `Bash`: Build the four-way system screen test
+
+## Claude
+
+Yes, plenty. On GitHub, FlashNX, Melee-NX, OpenTyrian2000-Engaged and others open the controller screen with the same plain call we used. That doesn't show it works on system 23.0.1, as I don't know what they were tested on.
+
+Two others (Breeze and a Sonic Riders port) use a variant, `hidLaShowControllerSupportForSystem`, without saying why. I rebuilt the tiny program to try it:
+
+```
+/opt/devkitpro/tools/bin/nxlink -a SWITCH_IP -s build/switch-diag/laonly.nro
+```
+
+| Button | What it tries |
+|---|---|
+| **A** | The plain call that crashed (skip this one) |
+| **X** | The variant, normal mode |
+| **Y** | The variant, shown as the system menu shows it |
+| **B** | The on-screen keyboard, an unrelated system screen |
+
+Try **B** first, then **X**, then **Y**. A crash means rebooting and sending the program again before the next one. Paste the terminal output each time.
+
+- **If the keyboard crashes too:** no system screen can open from homebrew on your setup, which points at Atmosphère or hbloader.
+- **If the keyboard works and X or Y works:** I can use that variant in our menu.
+- **If only the keyboard works:** the controller screen specifically is broken here, and we keep the text menu.
+
+## User
+
+Do those other programs claim support for specific system versions?
+
+- tool `Bash`: Look for version claims in those projects
+
+- tool `Bash`: Search readmes and releases for versions
+
+## Claude
+
+Mostly not. Of the seven I checked, only one states versions, in its README and latest release notes:
+
+| Program | Versions claimed | Which call it uses |
+|---|---|---|
+| **akira** (chiaki-ng) | System **23.1.0**, Atmosphère **1.12.1** | The plain call, same as ours |
+| FlashNX, Melee-NX, mkdd-nx | Atmosphère only, no version | The plain call |
+| Breeze | Atmosphère only, no version | The "ForSystem" variant |
+| OpenTyrian2000-Engaged, sonic-riders-recomp | Nothing mentioned | The plain call; the Sonic port tries the variant first |
+
+akira is the interesting one: it claims a system very close to yours, with the same Atmosphère. But the claim covers the program as a whole, not specifically that its controller screen works.
+
+If akira's controller screen works on your Switch, something differs between their build or setup and ours. If it crashes too, your Switch setup is the likely cause. Trying it is optional, though. It's a Remote Play client, and I haven't checked how to reach that screen or reviewed its safety.
+
+The four-way test in `laonly.nro` is the quicker next step:
+
+```
+/opt/devkitpro/tools/bin/nxlink -a SWITCH_IP -s build/switch-diag/laonly.nro
+```
+
+## User
+
+Alright, I tried all the combinations in the tiny program and they all crashed
+
+## Claude
+
+If the keyboard crashed too, then **no system screen can be opened from homebrew on your Switch**. This is a setup-level problem, not our program or the controller screen in particular. The text menu stays, and nothing else in the port depends on these screens.
+
+If you want to fix it anyway, since it may affect other homebrew, here are the likely causes, from general knowledge rather than anything I've confirmed:
+
+1. **A background module or theme.** Look in `atmosphere/contents/` on the SD card for add-ons (overlays, mods that change system menus). Back up the card, move that folder aside, reboot and press **B** in the tiny program again.
+2. **Mismatched Atmosphère files.** Update to 1.12.2, including `fusee.bin` and the homebrew loader that comes in the same package. A partial earlier update could cause this.
+3. **Still crashing after both:** report it to Atmosphère or ask in its community, with `laonly` as the reproduction. Your versions and the terminal line ending in `calling […]` are what they'd need.
+
+Back up the SD card before changing anything. This is your console's setup, so there's no need to do it for the port's sake.
+
+I suggest we get back to the game. The most useful things from you now:
+- Does **collision** work for players 5–8 with the latest [build/switch/](build/switch/) files?
+- Your **`p1.sav`** in the shared folder, for the ZELDA unlock.
+- What sounds wrong with the **DSi music**.
+
+## User
+
+What is the smallest homebrew app I could test?
+
+## Claude
+
+I'll make one that is stripped to the minimum: no screen setup, no networking, no input handling. It writes a line to the SD card, opens the keyboard, writes the result and exits.
+
+- tool `Bash`: Build the smallest system screen test
+
+## Claude
+
+The smallest one I'd bother with is ready: [build/switch-diag/tiny.nro](build/switch-diag/tiny.nro). It only opens the on-screen keyboard and logs its progress.
+
+Copy it to `sdmc:/switch/` on the SD card and launch it from the homebrew menu. Running from the card also takes `nxlink` and networking out of the test. Or send it the usual way:
+
+```
+/opt/devkitpro/tools/bin/nxlink -a SWITCH_IP build/switch-diag/tiny.nro
+```
+
+**Expected if it works:** a keyboard appears, you close it, and the program returns to the homebrew menu.
+
+Afterwards, check `tiny.txt` at the top level of the SD card:
+
+| Last line | Meaning |
+|---|---|
+| `returned …` | The keyboard works. Something in the earlier test programs was upsetting it. |
+| `showing` | It crashed inside the system call, so the problem is your setup, independent of anything we wrote. |
+| `start` or `created` | It failed earlier, which would be new information. |
+
+If it crashes as well, you have a very small, clean reproduction to share with the Atmosphère community.
+
+## User
+
+That crashed too. I think we should check the smallest widely used app to test
+
+## Claude
+
+I'll check which well-known apps open the keyboard, and how big their downloads are.
+
+- tool `Bash`: Check popular apps' releases and sizes
+
+## Claude
+
+**Checkpoint** is the one I'd use. It's a widely used save manager (about 3,100 GitHub stars), the smallest of the three I checked at 4.9 MB, and was updated in October 2026.
+
+- **Download:** `Checkpoint.nro` from [its v5.3.0 release](https://github.com/BernardoGiordano/Checkpoint/releases/tag/v5.3.0).
+- **Install:** copy it to `sdmc:/switch/` and launch it the same way as our programs (hold **R** while starting a game).
+- **Test:** pick any game and start a **new backup**. From memory, this opens the on-screen keyboard to name it, but I haven't verified the exact steps.
+
+**Be careful:** it manages your save files. Only make a new backup; don't use **Restore** or delete anything.
+
+**Reading the result:**
+- **The keyboard opens:** system screens do work from homebrew on your Switch. Something our small programs have in common is then at fault, perhaps how they're built with this VM's libnx, and I'd look there.
+- **It crashes too:** your setup is the cause. Updating Atmosphère and checking add-on modules are the things to try.
+- **No keyboard appears:** it told us nothing, so tell me what you saw.
+
+## User
+
+This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.
+
+<system-reminder>
+<tools-used-before-summary>Bash, Edit, Monitor, PushNotification, Read, ReadNotifications, SendUserFile, TaskStop, ToolSearch, Write</tools-used-before-summary>
+</system-reminder>
+Summary:
+1. Primary Request and Intent:
+Project: Four Swords port (CLAUDE.md in /home/alex/Documents/zeldaalttp-ps2; branch ps2-port): PS2 port plus a Nintendo Switch homebrew port (an addition; PS2 build and matching checks must keep working).
+
+Standing constraints (verbatim where from CLAUDE.md/user): "Web access: GitHub only without asking." (ask before any other site). "Never access tcrf.net (The Cutting Room Floor) in any way". "No `pkill -f <pattern>` in a command whose own command line contains the pattern". "No ROM, BIOS or extracted asset is ever committed" (also never commit/share fourswords.nro, port.gba, fsae.app/DSi data — derived from the user's ROMs). reference/ never committed. Never share the user's email or personal details with external services (use a generic User-Agent). Don't copy FourSwordsRecomp code. Say "gstate", never "GS", for global state. Commit only when `make compare` reports `zeldaalttp.gba: OK`; commit messages end "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>". Keep docs/Running Walkthrough.md, docs/Planning Doc.md and "Claude Conversation.md" updated at milestones (archive: `(cd ~/.claude/projects/-home-alex-Documents-zeldaalttp-ps2 && ls -tr *.jsonl | xargs cat) > $S/all.jsonl; python3 tools/ps2/archive_conversation.py $S/all.jsonl "Claude Conversation.md"`; no removed lines). Emulators invisible and muted. Builds under `systemd-run --user --scope -q -p MemoryMax=4G`. `rm` with variables must use "${S:?}" form. Push notifications at milestones. Use they/them for the user. Don't start major new directions without go-ahead. Don't spawn agents unless asked. Saved memory: Switch IP is SWITCH_IP — write nxlink commands with it (never SWITCH_IP); keep it out of committed files and outside services (memory file switch-ip.md + MEMORY.md line).
+
+User's hardware-test requests (still open): "attempting to bring up the controller menu crashes the app and the Switch OS. Players 5-8 don't collide with 1-4. The DSi sound engine doesn't sound quite right (this can be fixed by checking against an emulator, probably MelonDS). I would like to have all the areas unlocked from the start for debugging purposes if the file chosen is named "ZELDA"."
+
+2. Key Technical Concepts:
+- Switch port: ROM translated Thumb→C; tools/switch/portrom.py CHANGED dict compiles selected C functions with agbcc -DPLATFORM_SWITCH into free ROM space and overrides originals (fs_game compiled WITHOUT -DNONMATCHING, file_select with it). 15 functions replaced now.
+- MAX_PLAYERS is 8 only for PS2 (include/global.h), 4 on Switch. gUnknown_03006C80.unk0 stays 4 even with 8 players (many game loops only cover players 1-4 — broader issue).
+- C replacing asm functions must be under `#ifdef NONMATCHING` (else PS2 link has duplicate definitions from src/auto). `make NONMATCHING=1 AUTO_C=1 objects` regenerates PS2 auto code but leaves objects portrom can't link: `touch src/*.c src/lttp/*.c; make compare` restores. PS2 build: `make -f Makefile.ps2 elf SHARED_WORLD=1 ONE_WORLD=1` (touch src/ps2/*.c if flags changed).
+- libnx 4.12.0 installed; user: system 23.0.1, Atmosphère 1.12.1 (1.12.2 exists, appears aimed at 23.5.0).
+
+3. Files and Code Sections (this session, all committed):
+- src/file_select.c: port-only (under #ifdef NONMATCHING, with `PAUSERS` = 8 for PS2/Switch else 4) C for sub_0802D9A8 (pause opener loops PAUSERS), sub_0802DB24 (Quit taken from pauser's gUnknown_02000000[1] via AS_PLAYER; pauser = unk11 & 7), sub_0802DC2C.
+- src/fs_game.c: sub_0803781C loops 8 for ports; sub_0803E114 guard now `#if defined(NONMATCHING) || defined(PLATFORM_SWITCH)` and loops 8 for ports (resets hit flags/timers for players 5-8).
+- src/ps2/shared.c and tools/switch/shared.h PORT_KEYS: "menu open" bit 0x400 for players 5-8 from their gUnknown_02000010 byte & 0x7F.
+- tools/switch/boot.c: arm_near (and src/ps2/glue/arm_ports.c port_sub_080008A8): Links of players 5-8 take kind 0x80|((form&3)<<1) and mask from table 0x08004FC8[form&3]; same-slot Links (1&5 etc.) matched explicitly. boot.c also has --inputs1..7 options.
+- tools/switch/portrom.py: CHANGED fs_game adds sub_0803781C, sub_0803E114; file_select has sub_08012824, sub_0802D9A8, sub_0802DB24, sub_0802DC2C.
+- tools/switch/nx.h: Switch log every 600 frames (players, stage/menus, fps, late frames, longest, per-interval sound gaps); controller applet removed from normal menu (text debug menu: D-pad players, X sound, A start); `#ifdef APPLET_DIAG` diagnostic (step() to nxlink + sdmc:/switch/fourswords/diag.txt; − = call as crashed, L = libnx defaults). tools/switch/nro.sh honors $EXTRA (e.g. EXTRA=-DAPPLET_DIAG).
+- docs/Running Walkthrough.md has Step 100 and Step 101.
+- build/switch/fourswords.nro + port.gba (safe build, 18:35; user must copy both). build/switch-diag/ (git-ignored): fswdiag.nro, laonly.nro (4 variants: A plain controller applet, X ForSystem(false), Y ForSystem(true), B keyboard), tiny.nro (only swkbd; logs to sdmc:/tiny.txt). Sources in scratchpad $S/laonly/main.c, $S/tiny/main.c.
+- Scratchpad S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; $S/sw2/{port,code} translation; $S/pause/ test inputs (base = replay to stage, quit, cont, walk), run.sh, walktest.sh. Rebuild: `tools/switch/build.sh $S/sw2`.
+- Last git commit: "Switch: diagnostic build for the controller screen crash (EXTRA=-DAPPLET_DIAG)".
+
+4. Errors and fixes:
+- Input hook had broken pause-menu Quit (Quit was faked as 4 directions); fixed and reported to user.
+- Collision cause was per-frame reset loop covering only 4 players; first attempts (mask substitution) weren't enough; the fs_game guard initially didn't take effect.
+- A bulk replace accidentally changed unrelated loops in file_select.c; restored.
+- gdb conditional watch was too slow (stopped); used temporary instrumentation (all reverted).
+- User interrupted tool calls twice ("Are we stuck?" after long silent rebuild; and "Specifically the .app file" while I was listing/hashing the whole shared folder — they wanted only the .app compared). Keep scope narrow and give brief progress updates.
+- An observed random-input read of 0xFFFFFFE0 (sub_080608F8) is pre-existing.
+
+5. Problem Solving:
+- Done: pause for players 5-8 (tested PC), collision for 5-8 (PC only; not yet confirmed on hardware), perf log, answered DSi-sound setup (copy fsae.app to sdmc:/switch/fourswords/; X cycles GBA → high quality → DSi); fsae.app is identical (sha1) to the user's shared-folder .app. Mockup of controller screen sent.
+- Applet crash: NOT our code. Every library applet launched from homebrew (controller applet all variants and keyboard) crashes the user's Switch, no crash report written; system's own controller screen works; applet type 0 (title override). tiny.nro (swkbd only) crashed too ("That crashed too"). Likely setup-level (modules/themes in atmosphere/contents, mismatched Atmosphère/hbloader files) — unconfirmed. Other programs on GitHub use the plain call (FlashNX, Melee-NX, OpenTyrian2000-Engaged, mkdd-nx, akira — only akira states versions: HOS 23.1.0, AMS 1.12.1); Breeze/sonic-riders use ForSystem.
+- ZELDA unlock (not done): progress in gUnknown_0200B250[file].unk0 (file name at header +8, cp1252, 6 chars); sub_08010E04 computes open areas (bits 0x10-0x80, also uses data at 0x0202A6F0); header +0x24/+0x25 =1 on new file. Test inputs can't reach area select (quitting tutorial restarts it). Asked user for p1.sav from sdmc:/switch/fourswords/ copied to shared folder.
+- DSi sound: asked what sounds wrong; melonDS comparison would likely need DSi system dumps (DSiWare).
+- Earlier tabled: ad hoc multiplayer via libnx ldn (feasible for Switch–Switch; DSi cross-play impractical).
+- Later candidates: SFX for players 2-8, colours/sprites for Links 5-8, items used by 5-8 keep own collision kind.
+
+6. All user messages (since previous compaction, in order):
+- "Is it possible to have multiple Switch consoles communicate with each other over an ad hoc network, and as an extension, is it possible to communicate with the DSi game?"
+- "What are the differences between Switch and DS local wireless?"
+- "Is it possible for Switch homebrew to gain full access to the wireless hardware, even if only temporarily?"
+- "Let's table this for now. Is there any other low hanging fruit to tackle?"
+- "Proceed with 1, 2, and 3. Send me a mockup of #3 if the emulator can't render it"
+- "Do I need to do anything to use the DSi sound at this time?"
+- "Is the fsae.app the same as what I originally put in the VM shared folder?"
+- [interrupted tool use] "Specifically the .app file"
+- "I tested on real hardware and noticed a few things: attempting to bring up the controller menu crashes the app and the Switch OS. Players 5-8 don't collide with 1-4. The DSi sound engine doesn't sound quite right (this can be fixed by checking against an emulator, probably MelonDS). I would like to have all the areas unlocked from the start for debugging purposes if the file chosen is named "ZELDA"."
+- [interrupted tool use] "Are we stuck?"
+- "Yes" (to checking the interrupted step and finishing the safe build)
+- "It seems like there isn't a crash report written when this happens. Is there a way we can remotely debug the Switch?"
+- "Let's go with option 2" (nxlink)
+- "Pressing the - button crashes the Switch, and the terminal has this log:" [pasted nxlink log ending "calling hidLaShowControllerSupport: min 1 max 8 take over 0"]
+- "The system's own screen does work. I have system version 23.0.1 and AMS 1.12.1."
+- "My switch IP is SWITCH_IP. For convenience, can you write the commands with that from now on?"
+- "The tiny controller screen test appears to have crashed too"
+- [pasted laonly log ending "calling, applet type 0"]
+- "Are there any other switch homebrew programs that call the controller menu?"
+- "Do those other programs claim support for specific system versions?"
+- "Alright, I tried all the combinations in the tiny program and they all crashed"
+- "What is the smallest homebrew app I could test?"
+- "That crashed too. I think we should check the smallest widely used app to test"
+
+7. Pending Tasks:
+- Immediate: answer the "smallest widely used app" question.
+- ZELDA unlock all areas (waiting on p1.sav or further reverse engineering).
+- DSi sound accuracy (waiting on description / DSi dumps for melonDS).
+- User to confirm collision on hardware.
+
+8. Current Work:
+The user asked: "That crashed too. I think we should check the smallest widely used app to test". I had just queried GitHub releases (no reply written yet). Results:
+- Checkpoint (BernardoGiordano/Checkpoint): v5.3.0, 2026-10-13, https://github.com/BernardoGiordano/Checkpoint/releases/tag/v5.3.0 , Checkpoint.nro 4929 KB, 3147 stars.
+- NX-Shell (joel16/NX-Shell): 4.01, 2022-08-07, NX-Shell.nro 8374 KB, 1073 stars.
+- JKSV (J-D-K/JKSV): release 12/02/2025 (2025-12-02), JKSV.nro 9893 KB, 1958 stars.
+- /opt/devkitpro/examples/switch also exists (official devkitPro examples, incl. applet/).
+That these apps open the on-screen keyboard (Checkpoint/JKSV when naming a backup, NX-Shell on rename) is from general knowledge, NOT verified in their source.
+
+9. Optional Next Step:
+Reply (text) recommending Checkpoint as the smallest widely used candidate of those checked (newest, smallest, most starred): user downloads Checkpoint.nro from the release page, puts it in sdmc:/switch/, runs it the same way (holding R on a game), and triggers its keyboard (e.g. creating a new backup with a custom name), then cancels. Caution: it is a save manager — don't restore or overwrite saves; back up the SD card. State that the keyboard trigger is from memory and unverified (can check its source on GitHub if wanted). Interpretation: if Checkpoint's keyboard also crashes, it's the user's Switch setup; if it works, compare how it differs from tiny.nro (libnx version, how it opens swkbd). Then suggest returning to the game items.
+
+If you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at: /home/alex/.claude/projects/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9.jsonl
+Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, do not preface with "I'll continue" or similar. Pick up the last task as if the break never happened.
+
+The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was written without seeing them, so something it says has not happened yet may already have happened in them.
+
+## User
+
+<command-name>/compact</command-name>
+            <command-message>compact</command-message>
+            <command-args></command-args>
+
+## User
+
+<local-command-stdout>Compacted </local-command-stdout>
+
+## User
+
+I would really like to solve this keyboard/system menu overlay issue if I can. Guide me through this.
+
+## Claude
+
+Here's the plan. We change one thing at a time, and everything can be undone.
+
+**What we know:** every system screen we've tried launching from homebrew (controller screen and keyboard) crashes your Switch, including a program that does nothing but open the keyboard. That points away from the game's code and toward your Switch's setup, or toward how this VM builds programs.
+
+1. **Test Checkpoint**, to tell those two apart.
+2. **Inventory the SD card**, looking for add-ons or mismatched files.
+3. **Boot with add-ons switched off.** If the keyboard then works, we re-enable them one at a time to find the culprit.
+4. **Refresh Atmosphère and hbmenu** with a matching set of files, if it still crashes.
+
+Before changing anything, **copy the whole SD card to your computer**. That's your undo.
+
+### Step 1: Checkpoint
+Run it as described above and try to make a new backup with a custom name. Don't use Restore.
+
+### Step 2: Inventory (you can do this at the same time)
+With the SD card in your computer, send me the names of what's inside these folders (a screenshot or typed list is fine):
+- the top level of the card
+- `atmosphere/`
+- `atmosphere/contents/`
+- `atmosphere/exefs_patches/`, if it exists
+- `bootloader/`, if it exists
+
+These are only file and folder names. Don't send `prod.keys` or any other key files.
+
+### Also tell me
+- **What does the crash look like?** For example a black screen, a freeze on the last picture, an error message with a code, or a reboot.
+- **How do you get out of it?** Does the HOME button work, or do you have to hold power?
+- **How do you boot?** For example with hekate or fusée, and into emuMMC or your normal system memory (sysMMC).
+
+Start with whichever is easiest. The Checkpoint result decides whether we go on to step 3 or look at our build setup.
+
+## User
+
+Checkpoint also crashes
+
+## Claude
+
+That settles one thing: **the problem is your Switch's setup, not our code.** A widely used app crashes the same way, so no game changes are needed for this.
+
+Next is booting with add-ons switched off. Make sure you've copied the SD card to your computer first.
+
+### Step 3: Boot without add-ons
+1. Power the Switch off completely and put the SD card in your computer.
+2. Rename these folders if they exist. Don't delete anything.
+   - `atmosphere/contents` → `atmosphere/contents.off`
+   - `atmosphere/exefs_patches` → `atmosphere/exefs_patches.off`
+3. Boot the way you normally do.
+4. Open the homebrew menu by holding **R** on a game, then try Checkpoint's keyboard again.
+
+**What to expect:** themes, mods and system add-ons will be off until you rename the folders back. If you rely on patches to launch certain titles, those may not start, so pick an ordinary game to hold R on. If the Switch doesn't boot, rename the folders back.
+
+### Reading the result
+- **Keyboard works:** an add-on is the cause. Restore the folders and re-enable their contents a few at a time until it breaks again.
+- **Still crashes:** restore the names. The next suspects are Atmosphère's own files or hbmenu, and we refresh them as a matching set.
+
+Before or after the test, please send **the list of what's in those two folders** and at the top level of the card, and tell me **how you boot** and **what the crash looks like**. I may spot the culprit from the list alone and save you the trial and error.
+
+## User
+
+The keyboard does work now. From windows, how can I get a list of all those files?
+
+## Claude
+
+Great, that's the breakthrough: **one of your add-ons is causing the crash.**
+
+Put the SD card in your PC, open **PowerShell** (Start menu, type "PowerShell"), and paste this. Change `E:` on the first line to your SD card's drive letter.
+
+```powershell
+$sd = "E:\"
+$out = "$env:USERPROFILE\Desktop\sdlist.txt"
+$(
+  "== top level"; (Get-ChildItem $sd -Force).Name
+  foreach ($d in "atmosphere", "bootloader") {
+    "== $d"; (Get-ChildItem "$sd$d" -Force -ErrorAction SilentlyContinue).Name
+  }
+  foreach ($d in "atmosphere\contents", "atmosphere\contents.off", "atmosphere\exefs_patches", "atmosphere\exefs_patches.off") {
+    if (Test-Path "$sd$d") {
+      "== $d"
+      Get-ChildItem "$sd$d" -Recurse -Force | ForEach-Object { $_.FullName.Substring($sd.Length) }
+    }
+  }
+  "== add-on names"
+  Get-ChildItem "${sd}atmosphere\contents*\*\toolbox.json" -ErrorAction SilentlyContinue |
+    ForEach-Object { $_.Directory.Name + ": " + (Get-Content $_.FullName -Raw) }
+) | Set-Content $out
+notepad $out
+```
+
+It only reads the card. It saves `sdlist.txt` to your Desktop and opens it, so you can paste the contents here. If your Desktop is synced to OneDrive and saving fails, change the `$out` line to `$out = "$env:TEMP\sdlist.txt"`.
+
+If an `atmosphere\contents` folder shows up next to `contents.off`, that's normal, as the system or a program can recreate it.
+
+## User
+
+Can I run this as a .bat?
+
+## Claude
+
+Yes. I'll make one you can drop onto the SD card, so you don't have to edit the drive letter.
+
+- tool `Bash`: S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad cat > "$S/sdlist.bat" <<'EOF' <# : @echo off set "SDROOT=
+
+- tool `ToolSearch`: 
+
+- tool `SendUserFile`: 
+
+## Claude
+
+I've sent you `sdlist.bat`. I haven't been able to test it, since this machine is Linux.
+
+1. Put the SD card in your PC.
+2. Copy `sdlist.bat` to the **top level of the SD card**.
+3. Double-click it there.
+
+It works out the drive letter itself, saves `sdlist.txt` to your Desktop and opens it in Notepad. Paste the contents here. Press a key to close the black window.
+
+If Windows shows a "protected your PC" warning, click **More info → Run anyway**. The script is plain text, so you can open it in Notepad first to check it: it only reads the card and writes that one text file. You can delete it from the card afterwards.
+
+## User
+
+I copied the output to the vm shared folder
+
+- tool `Bash`: f=$(find /mnt /media /home/alex -maxdepth 4 -iname 'sdlist*' 2>/dev/null); echo "$f"; echo "$f" | grep -i txt | head -1 | while read -r p; do iconv -f utf-8 -t 
+
+- tool `Bash`: f=/media/sf_VirtualBox_Shared_Folder/sdlist.txt # system add-ons: anything with exefs, flags or toolbox.json tr -d '\r' < $f | grep -iE '^atmosphere\\contents.o
+
+## Claude
+
+Your card has **nine add-ons that start at boot**. My first suspect is **SaltyNX**, which is used for frame-rate mods. It works by injecting code into running games, and holding R runs homebrew inside a game, so it may be interfering. That's a hunch, not yet confirmed, but it's a one-step test.
+
+### Test 1: everything back except SaltyNX
+With the Switch off:
+1. Rename `atmosphere\contents.off` → `atmosphere\contents`
+2. Rename `atmosphere\exefs_patches.off` → `atmosphere\exefs_patches`
+3. In `atmosphere\contents\0000000000534C56\flags`, rename `boot2.flag` → `boot2.flag.off`
+4. Boot and try Checkpoint's keyboard.
+
+**If it works,** SaltyNX is the cause. Leave it off while testing the port, or rename the flag back when you want its mods. Updating it might also fix this.
+
+**If it still crashes,** keep SaltyNX off and turn off these four the same way (rename `boot2.flag` in each `flags` folder):
+
+| Folder | Add-on |
+|---|---|
+| `420000000007E51A` | nx-ovlloader (overlay menu) |
+| `690000000000000D` | sys-con (third-party controllers) |
+| `010000000000bd00` | MissionControl (other consoles' controllers) |
+| `00FF0000A53BB665` | SysDVR (video streaming) |
+
+- **Keyboard works now:** turn those four back on one at a time.
+- **Still crashes:** the cause is among the rest: `420000000000000B` (sys-patch), `4200000000001312`, `00FF0000636C6BFF` and `0100000000000352` (emuiibo). Turn those off too and we narrow it from there.
+
+Turning off sys-patch may stop some titles from launching until you restore it, so hold R on a game you know starts without it.
+
+Tell me how test 1 goes.
+
+## User
+
+It looks like SaltyNX was the culprit. Was I actually using it for anything?
+
+## Claude
+
+Your list doesn't show whether you were. It only has the name of the `SaltySD` folder, not what's inside it.
+
+SaltyNX does nothing by itself. It only matters if something uses it, usually:
+- **FPSLocker**, which unlocks or locks game frame rates (60 FPS mods)
+- **ReverseNX-RT**, which makes games act docked while handheld, or the reverse
+- **Status Monitor**, which uses it for the FPS counter
+- **game plugins** placed in `SaltySD\plugins`
+
+To check, put the card in your PC, open PowerShell, and run this (change `E:` to the card's letter):
+
+```powershell
+Get-ChildItem E:\SaltySD, E:\switch\.overlays -Recurse -Force -ErrorAction SilentlyContinue | Select-Object FullName, LastWriteTime
+```
+
+It only reads the card. Paste the output here.
+
+If you don't recognise any of those names and never turned on a frame-rate or docked-mode option, you can probably leave it off. Keeping `boot2.flag` renamed disables it without deleting anything, so you can undo that whenever you like.
+
+Now that system screens work, I can also **put the controller screen back** into the port. I removed it only because of this crash. Want me to? It would still crash on any setup with the same SaltyNX conflict.
+
+## User
+
+Let's test the small program one more time
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; ls -l build/switch-diag/; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/sc
+
+## Claude
+
+With SaltyNX still off, test the controller screen itself, since so far you've only confirmed the keyboard. On the Switch, open the homebrew menu (holding R on a game) and press **Y** so it waits for nxlink. Then run this on the VM:
+
+```bash
+cd /home/alex/Documents/zeldaalttp-ps2
+/opt/devkitpro/tools/bin/nxlink -a SWITCH_IP -s build/switch-diag/laonly.nro
+```
+
+It has four variants. Try them in this order, relaunching if it exits:
+
+| Button | What it opens |
+|---|---|
+| **A** | plain controller screen |
+| **X** | system version, option off |
+| **Y** | system version, option on |
+| **B** | keyboard |
+
+**A** matters most, because it's how the port called it. Cancelling or closing each screen is fine; we only need to know whether it appears without crashing.
+
+If you meant the smallest, keyboard-only program, it's the same command with `build/switch-diag/tiny.nro`.
+
+## User
+
+It successfully came back for all of them. I'm not sure what you were planning with the "A" version, but the "X" option is what I was imagining
+
+## Claude
+
+All four work, so SaltyNX was the whole problem. I'll put the controller screen back using the **X** variant.
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; git log --oneline -6; git show 23b3675 -- tools/switch/nx.h; grep -n "APPLET_DIAG" -A3 tools/switch/nx.h | head -80; cat
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; sed -n 270,420p tools/switch/nx.h; git show 23b3675^:tools/switch/nx.h | sed -n 280,350p; grep -rn "APPLET_DIAG\|control
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2 cat > /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/restore.py <<'
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad sed -i '6{/#inclu
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad cat >> "docs/Runn
+
+- tool `Write`: /home/alex/.claude/projects/-home-alex-Documents-zeldaalttp-ps2/memory/switch-saltynx.md
+
+- tool `Bash`: echo "- [SaltyNX crash](switch-saltynx.md) — it broke system screens from homebrew; check it first" >> /home/alex/.claude/projects/-home-alex-Documents-zeldaalt
+

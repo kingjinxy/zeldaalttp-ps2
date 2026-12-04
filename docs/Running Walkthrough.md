@@ -2251,3 +2251,14 @@ observed (no picture or early log there).
 - Tested on the PC host: players 5 and 4 walking into the row push Links 1-4 and 5-8. PS2 builds, not run.
 - ZELDA unlock notes: progress is `gUnknown_0200B250[file].unk0` (header name at +8); `sub_08010E04` works out the open
   areas (bits 0x10-0x80). The test inputs can't reach area select (quitting the tutorial restarts it).
+
+## Step 102: The system screen crash was SaltyNX; the controller screen is back (2026-12-03)
+
+The crash was in the console's setup, not the port. Every system screen opened from homebrew (running over a game)
+crashed: the controller screen, the keyboard, a keyboard-only test program, and Checkpoint, a widely used app.
+No crash report was written. Booting with `atmosphere/contents` and `atmosphere/exefs_patches` renamed fixed it;
+restoring both with only SaltyNX's `boot2.flag` renamed (`contents/0000000000534C56/flags`) kept it fixed. With
+SaltyNX off, the plain call, both `ForSystem` variants and the keyboard all returned.
+
+The start menu opens the controller screen again (A), now with `hidLaShowControllerSupportForSystem(..., false)`;
+Y still starts with the D-pad's count. The `APPLET_DIAG` code is removed. Built; not yet run on the console.
