@@ -34733,3 +34733,50 @@ I think the stutter is gone as far as I can tell. Let's commit and push and then
 
 - tool `Bash`: Check, archive, commit, push, then look at the code generator
 
+## Claude
+
+Committed and pushed as `d0993b5`; `make compare` reported OK. Now the build. First, how much memory one large compile needs, which limits how many can run at once.
+
+- tool `Bash`: Measure compile memory and translation time
+
+## Claude
+
+A large file peaks at 464 MB, so 6 can compile at once within the limit. The translation step also takes 90 seconds, so it's worth skipping when nothing changed. Checking what it reads:
+
+- tool `Bash`: Find the translator's inputs
+
+- tool `Bash`: Add compile and translation caching, then time two builds
+
+## Claude
+
+Full build went from 7 minutes to 3.5, and an unchanged build takes 7 seconds. Now the case that matters, a small change to Switch code:
+
+- tool `Bash`: Time a one-line change and smoke-test the result
+
+- tool `Bash`: Record the build speed-up
+
+## Claude
+
+The Switch build is much faster now. A one-line change to Switch code takes **8 seconds** instead of about 7 minutes.
+
+| Build | Time |
+|---|---|
+| Before, any change | about 7 min |
+| Everything from scratch | 3 min 35 s |
+| One line changed in the Switch code | 8 s |
+| Nothing changed | 7 s |
+
+- **Skips unchanged work:** the 90-second game translation only reruns if its inputs change. A file is only recompiled if its source, an included header or the compile settings change.
+- **Compiles 6 files at once** instead of 2, which stays within the 4 GB memory limit.
+- **When it's still slow:** changes to the game code itself or to the translator still mean retranslating and recompiling much of it.
+
+The PC test program built this way still runs a stage. I haven't tried the rebuilt `.nro` on the console, but you don't need to copy it over specially, since the code didn't change.
+
+The 60 fps work is committed and pushed (`d0993b5`). This build change isn't yet; should I commit and push it too?
+
+## User
+
+Yes
+
+- tool `Bash`: Check, archive, commit and push the build change
+

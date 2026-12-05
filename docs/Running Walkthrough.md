@@ -2456,3 +2456,12 @@ kinds.
   core 4 (as the user's monitor numbers them). Scaling on the GPU is put off until needed. No new log yet, so the
   stutter fix is not confirmed.
 - User, 2026-12-05: the stutter seems gone (by eye; no log checked).
+
+## Step 120: a faster Switch build (2026-12-05)
+
+- `tools/switch/build.sh` retranslated the game (90 s) and recompiled every file for PC and Switch, two at a time: 7 min.
+- Now: translation is skipped unless the port ROM, its symbols or the scripts change; `tools/switch/cc.sh` skips a
+  compile unless the command, compiler or preprocessed source changed; 6 jobs (a large file peaks at 464 MB; `JOBS=`
+  overrides). `PORT_SUM` goes to `boot.c` only.
+- Measured: full build 3 min 35 s, nothing changed 7 s, one line in `nx.h` 8 s. The PC host still runs a stage.
+- Delete the output directory's `code/` and `build/switch/` to force everything.

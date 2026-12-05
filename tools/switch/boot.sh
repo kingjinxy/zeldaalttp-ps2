@@ -20,6 +20,6 @@ addr() { arm-none-eabi-nm "$R/zeldaalttp.elf" | awk -v n="$1" '$3==n{print "0x"$
 } > "$O/handlers.h"
 mkdir -p "$O/boot.o.d"
 F="-O2 -I$M/include -I$M/src -include mgba/flags.h -DNDEBUG"
-gcc $F -Wall -Wno-unused-function -fno-strict-aliasing -I"$R/include" -I"$R/tools/switch" -I"$O" -c "$R/tools/switch/boot.c" -o "$O/boot.o.d/boot.o"
-for f in "$M"/src/gba/renderers/*.c "$R/src/ps2/mgba_stubs.c"; do gcc $F -w -c "$f" -o "$O/boot.o.d/$(basename "$f" .c).o"; done
+"$R/tools/switch/cc.sh" "$O/boot.o.d/boot.o" "$R/tools/switch/boot.c" gcc $F -Wall -Wno-unused-function -fno-strict-aliasing -I"$R/include" -I"$R/tools/switch" -I"$O"
+for f in "$M"/src/gba/renderers/*.c "$R/src/ps2/mgba_stubs.c"; do "$R/tools/switch/cc.sh" "$O/boot.o.d/$(basename "$f" .c).o" "$f" gcc $F -w; done
 gcc -o "$O/boot" "$O/boot.o.d"/*.o "$O"/code*.o "$O/table.o" -lm
