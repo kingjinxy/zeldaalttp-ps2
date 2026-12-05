@@ -3,6 +3,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "scale.h"
 
@@ -21,7 +22,9 @@ int main(void)
             n = (2 * w + 240) / 480;
             if (n < 2)
                 n = 2;
-            scale(out, w, w, h, src, 240);
+            memset(out, 0, sizeof out);  // in two halves, as the port does
+            scale(out, w, w, h, src, 240, 0, h / 2);
+            scale(out, w, w, h, src, 240, h / 2, h);
             for (y = 0; y < h; y++)
                 for (x = 0; x < w; x++) {
                     double u = fmin(fmax((x + 0.5) * 240 * n / w - 0.5, 0), 240 * n - 1);
@@ -39,6 +42,24 @@ int main(void)
             printf("%dp, %d players: %dx%d, prescale %d, largest difference %d\n", r, players[p], w, h, n, worst);
             bad |= worst > 3;  // 8-bit weights, rounded after each axis
         }
+    // blocklinear: every byte of the linear picture must be where the layout's address formula says
+    for (r = 720; r <= 1080; r += 360) {
+        static uint8_t lin[1920 * 4 * 1088], blk[1920 * 4 * 1152];
+        int stride = r * 16 / 9 * 4, rows = (r + 7) / 8, wrong = 0;
+        for (i = 0; i < stride * rows * 8; i++)
+            lin[i] = rand();
+        blocklinear(blk, lin, stride, 0, rows / 2);
+        blocklinear(blk, lin, stride, rows / 2, rows);
+        for (y = 0; y < r; y++)
+            for (x = 0; x < stride; x++) {
+                // within a GOB, offset bits 8..0 are x5 y2 y1 x4 y0 x3 x2 x1 x0
+                int gob = ((y / 128 * (stride / 64) + x / 64) * 16 + y / 8 % 16) * 512;
+                int off = (x & 15) | (y & 1) << 4 | (x >> 4 & 1) << 5 | (y >> 1 & 3) << 6 | (x >> 5 & 1) << 8;
+                wrong += blk[gob + off] != lin[y * stride + x];
+            }
+        printf("%dp block-linear: %d bytes wrong\n", r, wrong);
+        bad |= wrong;
+    }
     puts(bad ? "FAIL" : "OK");
     return bad;
 }

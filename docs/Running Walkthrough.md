@@ -2428,3 +2428,31 @@ kinds.
 - Checked on the PC host: all nine load and play (`--wav`), no clipping, level close to stage 135's sequenced music.
   Not listened to, and not compared with the DSi.
 - Possible later change (user, 2026-12-04): replace the streamed recordings with sequenced versions matching each console (NES/Famicom, Game Boy, SNES/Super Famicom).
+
+## Step 117: the Switch log over nxlink (2026-12-05)
+
+- `nxlink -s` showed only "server active": stderr went to `log.txt` alone. A devoptab for stderr (`nx.h` `log_open`) now
+  writes the file and, when started over nxlink, sends each line to the computer without waiting for the network.
+- Built; not yet run on the console.
+
+## Step 118: screen output on two cores (2026-12-05)
+
+- Console log, 8 players at 1080p: 30.0 fps; drawing 8.6 ms, game 3.5 ms, screen output 27.2 ms (menus 15.9). The
+  sound queue ran empty every frame, from the low frame rate.
+- The presenter (core 1) now scales the top half of every screen and a helper on core 2 the bottom half (`scale()`
+  takes a row range). The log shows the scaling time within screen output, to separate the display conversion.
+- `scale_test.c` passes with each picture scaled in two halves. Built; speed not yet measured on the console.
+
+## Step 119: our own display conversion, and queued log writes (2026-12-05)
+
+- Console log after step 118: still 30 fps; screen output 18.5 ms, of which scaling 8.8 and the rest about 9.8, the same
+  in menus: libnx's linear-to-block-linear conversion and cache flush on one core.
+- No `framebufferMakeLinear` now: the port keeps its own linear picture and `scale.h` `blocklinear()` converts it, half
+  on each screen core. `scale_test.c` checks every byte against the layout's address formula at 720p and 1080p (passes).
+- The same log showed 80-93 ms longest frames (33 before), probably step 117's log writing straight to the card from the
+  game's thread (not confirmed). Lines are now queued and written by a thread.
+- Built; not yet run on the console.
+- Console (user, 2026-12-05): 8 players now keep 60 fps. CPU use about 75% on core 1, 85% on cores 2 and 3, 40% on
+  core 4 (as the user's monitor numbers them). Scaling on the GPU is put off until needed. No new log yet, so the
+  stutter fix is not confirmed.
+- User, 2026-12-05: the stutter seems gone (by eye; no log checked).

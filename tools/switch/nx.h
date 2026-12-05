@@ -4,6 +4,10 @@
 // Controller n is player n. With only one controller connected: holding ZR makes it drive player 2 instead, and
 // holding ZL makes it drive every player at once
 // (obstacles that need two Links). Quit with the HOME button.
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <sys/iosupport.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -24,11 +28,12 @@ static void nx_keep(int i) { memcpy(sShown[i], G->pixels, sizeof sShown[i]); }
 
 // Screen output on a core of its own (core 1), so scaling and the display's conversion of the frame don't take the
 // game's time: the main thread hands it a copy of the pictures when it has finished the previous one.
-static Thread sPresenter;
-static Semaphore sPresent, sFree;
+static Thread sPresenter, sHelper;
+static Semaphore sPresent, sFree, sHalfGo, sHalfDone;
 static color_t sFront[8][256 * 160];
 static int sFrontShared;
 static volatile double sPresentTime;  // scaling and framebufferEnd, without the wait for the display
+static volatile double sScaleTime;    // the scaling alone
 
 // ---- the games' coroutines: a thread each, only one of them (or the main thread) running at a time ----
 static void game(void);
@@ -242,15 +247,52 @@ static int screen_height(void)
 static void screen_open(int h)
 {
     sScreenH = h;
-    if (R_FAILED(framebufferCreate(&sFb, nwindowGetDefault(), h * 16 / 9, h, PIXEL_FORMAT_RGBA_8888, 2)) ||
-        R_FAILED(framebufferMakeLinear(&sFb)))
+    // no framebufferMakeLinear: its conversion runs on one core (about 10 ms at 1080p); blocklinear() is shared by two
+    if (R_FAILED(framebufferCreate(&sFb, nwindowGetDefault(), h * 16 / 9, h, PIXEL_FORMAT_RGBA_8888, 2)))
         fprintf(stderr, "can't open a %dp screen\n", h), exit(1);
     fprintf(stderr, "screen: %dp\n", h);
 }
 
+static u32 sLinear[1920 * 1088];  // the picture, row by row
+static u32 *sScreenPixels, sScreenStride;
+static u8 *sBlocks;               // the display's buffer
+static int sConvert;              // what the two screen threads do next: 0 scale, 1 convert
+
+static void convert_half(int k)
+{
+    int rows = (sScreenH + 7) / 8;
+    blocklinear(sBlocks, (const u8 *)sLinear, sScreenStride * 4, rows * k / 2, rows * (k + 1) / 2);
+}
+
+// Half k of every screen's rows. The presenter (core 1) does the top halves, its helper (core 2) the bottom ones: one
+// core took 27 ms for eight screens at 1080p.
+static void scale_half(int k)
+{
+    // outside a stage only player 1's game runs
+    int i, n = sFrontShared ? sPlayers : 1;
+    for (i = 0; i < n; i++) {
+        int x, y, w, h;
+        place(n, i, sScreenH * 16 / 9, sScreenH, &x, &y, &w, &h);
+        scale(sScreenPixels + y * sScreenStride + x, sScreenStride, w, h, (const u32 *)sFront[i], 256, h * k / 2, h * (k + 1) / 2);
+    }
+}
+
+static void helper(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        semaphoreWait(&sHalfGo);
+        if (sConvert)
+            convert_half(1);
+        else
+            scale_half(1);
+        semaphoreSignal(&sHalfDone);
+    }
+}
+
 static void present(void *arg)
 {
-    int last = -1, i, count = 0;
+    int last = -1, count = 0;
     (void)arg;
     for (;;) {
         u32 stride, *out;
@@ -264,16 +306,21 @@ static void present(void *arg)
         out = framebufferBegin(&sFb, &stride);  // waits for the display: 60 frames a second at most
         t = armGetSystemTick();
         stride /= 4;
-        // the linear buffer keeps its contents: cleared when the layout changes
+        sBlocks = (u8 *)out;
+        // the linear picture keeps its contents: cleared when the layout changes
         if (sFrontShared != last)
-            memset(out, 0, stride * 4 * sScreenH), last = sFrontShared;
-        // outside a stage only player 1's game runs
-        for (i = 0; i < (sFrontShared ? sPlayers : 1); i++) {
-            int x, y, w, h;
-            place(sFrontShared ? sPlayers : 1, i, sScreenH * 16 / 9, sScreenH, &x, &y, &w, &h);
-            scale(out + y * stride + x, stride, w, h, (const u32 *)sFront[i], 256);
-        }
-        framebufferEnd(&sFb);
+            memset(sLinear, 0, stride * 4 * sScreenH), last = sFrontShared;
+        sScreenPixels = sLinear, sScreenStride = stride;
+        sConvert = 0;
+        semaphoreSignal(&sHalfGo);
+        scale_half(0);
+        semaphoreWait(&sHalfDone);
+        sScaleTime += (double)(armGetSystemTick() - t) / armGetSystemTickFreq();
+        sConvert = 1;
+        semaphoreSignal(&sHalfGo);
+        convert_half(0);
+        semaphoreWait(&sHalfDone);
+        framebufferEnd(&sFb);  // flushes the cache and shows the buffer
         sPresentTime += (double)(armGetSystemTick() - t) / armGetSystemTickFreq();
         semaphoreSignal(&sFree);
     }
@@ -282,7 +329,7 @@ static void present(void *arg)
 static void nx_frame(void)  // after each frame: the screens, then the keys for the next one
 {
     static u64 tick, last;
-    static double game0, draw0, out0, worst;
+    static double game0, draw0, out0, scale0, worst;
     static int late, under0, drop0;
     int i, stage;
     u64 b0, over;
@@ -331,8 +378,10 @@ static void nx_frame(void)  // after each frame: the screens, then the keys for 
         u64 t = armGetSystemTick();
         fprintf(stderr, "frame %u: %d players, %s, %.1f frames a second, %d late, longest %.1f ms\n", sFrame + 1, sPlayers,
                 sShared ? "in a stage" : "menus", tick ? 600.0 * armGetSystemTickFreq() / (t - tick) : 0.0, late, worst);
-        fprintf(stderr, "  a frame: drawing %.2f ms, game %.2f ms, screen output %.2f ms\n", (drawn - draw0) * 1000 / 600,
-                (sGameTime - game0) * 1000 / 600, (shown - out0) * 1000 / 600);
+        fprintf(stderr, "  a frame: drawing %.2f ms, game %.2f ms, screen output %.2f ms (scaling %.2f)\n", (drawn - draw0) * 1000 / 600,
+                (sGameTime - game0) * 1000 / 600, (shown - out0) * 1000 / 600,
+                (sScaleTime - scale0) * 1000 / 600);
+        scale0 = sScaleTime;
         fprintf(stderr, "  sound %s: queue ran empty %d times, %d frames dropped\n", sound_name(), sUnderruns - under0,
                 sDropped - drop0);
         out0 = shown, late = 0, worst = 0, under0 = sUnderruns, drop0 = sDropped;
@@ -411,12 +460,73 @@ static int menu(void)  // the player count, 0: quit
     return chosen;
 }
 
+// stderr goes to log.txt and, when started with nxlink -s, to the computer as well
+static int sLogFile = -1, sLogSocket = -1;
+
+// A card write can take tens of milliseconds, so lines are queued and a thread writes them; log_flush, also at exit,
+// writes what is queued. A full queue drops the line.
+static char sLogQueue[8192];
+static size_t sLogQueued;
+static Mutex sLogLock, sLogWriting;
+static Semaphore sLogGo;
+static Thread sLogger;
+
+static void log_flush(void)
+{
+    static char out[sizeof sLogQueue];
+    size_t n;
+    mutexLock(&sLogWriting);
+    mutexLock(&sLogLock);
+    memcpy(out, sLogQueue, n = sLogQueued);
+    sLogQueued = 0;
+    mutexUnlock(&sLogLock);
+    if (n && sLogFile >= 0 && (write(sLogFile, out, n) < 0 || fsync(sLogFile) < 0))
+        sLogFile = -1;
+    mutexUnlock(&sLogWriting);
+}
+
+static void logger(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        semaphoreWait(&sLogGo);
+        log_flush();
+    }
+}
+
+static ssize_t log_write(struct _reent *r, void *fd, const char *p, size_t n)
+{
+    (void)r, (void)fd;
+    mutexLock(&sLogLock);
+    if (n <= sizeof sLogQueue - sLogQueued)
+        memcpy(sLogQueue + sLogQueued, p, n), sLogQueued += n;
+    mutexUnlock(&sLogLock);
+    semaphoreSignal(&sLogGo);
+    if (sLogSocket >= 0)  // never waits for the network: a full socket loses the line there, not in the file
+        send(sLogSocket, p, n, MSG_DONTWAIT);
+    return n;
+}
+
+static void log_open(void)
+{
+    static const devoptab_t dev = { .name = "log", .write_r = log_write };
+    sLogFile = open(DIR_ "log.txt", O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (__nxlink_host.s_addr && R_SUCCEEDED(socketInitializeDefault()))
+        sLogSocket = nxlinkConnectToHost(false, false);
+    semaphoreInit(&sLogGo, 0);
+    if (R_FAILED(threadCreate(&sLogger, logger, NULL, NULL, 0x4000, 0x2D, 2)) || R_FAILED(threadStart(&sLogger)))
+        return;  // no log rather than a stalling one
+    atexit(log_flush);
+    devoptab_list[STD_ERR] = &dev;
+    setvbuf(stderr, NULL, _IONBF, 0);
+}
+
 static int nx_start(void)  // the folder, log, ROM, screen and controllers; 0: no ROM
 {
     FILE *f;
     mkdir("sdmc:/switch", 0777);
     mkdir("sdmc:/switch/fourswords", 0777);
-    freopen(DIR_ "log.txt", "w", stderr);
+    log_open();
     if (!(f = fopen(DIR_ "port.gba", "rb")) || fread(rom, 1, sizeof rom, f) < 0x800000) {
         message("Missing or short ROM image:\n  " DIR_ "port.gba\nCopy the port.gba built from your own ROM there.");
         return 0;
@@ -454,6 +564,12 @@ static int nx_start(void)  // the folder, log, ROM, screen and controllers; 0: n
     semaphoreInit(&sDone, 0);
     semaphoreInit(&sPresent, 0);
     semaphoreInit(&sFree, 1);
+    semaphoreInit(&sHalfGo, 0);
+    semaphoreInit(&sHalfDone, 0);
+    if (R_FAILED(threadCreate(&sHelper, helper, NULL, NULL, 0x10000, 0x2C, 2)) || R_FAILED(threadStart(&sHelper))) {
+        fprintf(stderr, "can't start the second screen thread\n");
+        return 0;
+    }
     if (R_FAILED(threadCreate(&sPresenter, present, NULL, NULL, 0x10000, 0x2C, 1)) || R_FAILED(threadStart(&sPresenter))) {
         fprintf(stderr, "can't start the screen thread\n");
         return 0;

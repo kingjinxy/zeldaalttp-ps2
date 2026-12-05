@@ -35,8 +35,9 @@ static uint32_t mix(uint32_t a, uint32_t b, uint32_t w)  // R, G, B (and alpha),
     return (lo & 0xFF00FF) | (hi & 0xFF00FF00u);
 }
 
-// src: 160 rows of 240 pixels, srcStride apart; to: w x h pixels (w <= 1920, h <= 1080), stride apart
-static void scale(uint32_t *to, int stride, int w, int h, const uint32_t *src, int srcStride)
+// src: 160 rows of 240 pixels, srcStride apart; to: w x h pixels (w <= 1920, h <= 1080), stride apart. Only rows y0 up to
+// y1 are written, so that two threads can share a picture.
+static void scale(uint32_t *to, int stride, int w, int h, const uint32_t *src, int srcStride, int y0, int y1)
 {
     Tap tx[1920], ty[1080];
     uint32_t row[240];
@@ -46,9 +47,9 @@ static void scale(uint32_t *to, int stride, int w, int h, const uint32_t *src, i
         sn = 2;
     taps(tx, w, 240, sn);
     taps(ty, h, 160, sn);
-    for (y = 0; y < h; y++, to += stride) {
+    for (y = y0, to += y0 * stride; y < y1; y++, to += stride) {
         const uint32_t *a = src + ty[y].a * srcStride, *b = src + ty[y].b * srcStride;
-        if (y && !memcmp(&ty[y], &ty[y - 1], sizeof(Tap))) {
+        if (y > y0 && !memcmp(&ty[y], &ty[y - 1], sizeof(Tap))) {
             memcpy(to, to - stride, w * 4);
             continue;
         }
@@ -60,6 +61,22 @@ static void scale(uint32_t *to, int stride, int w, int h, const uint32_t *src, i
         for (x = 0; x < w; x++)
             to[x] = (tx[x].w ? mix(a[tx[x].a], a[tx[x].b], tx[x].w) : a[tx[x].a]) | 0xFF000000u;
     }
+}
+
+// The display's block-linear layout (as libnx's framebuffer.c sets it up): 512-byte GOBs of 64 bytes x 8 rows, stacked 16
+// high into blocks, blocks left to right then top to bottom. A GOB is 32 runs of 16 bytes: run i holds row
+// (i >> 1 & 6) | (i & 1), byte (i << 3 & 16) | (i << 1 & 32). stride: the linear picture's bytes a row, a multiple of 64;
+// out holds a whole number of blocks. Converts GOB rows from..to-1 (of (height + 7) / 8), so threads can share it.
+static void blocklinear(uint8_t *out, const uint8_t *in, int stride, int from, int to)
+{
+    int g, x, i, blocks = stride / 64;
+    for (g = from; g < to; g++)
+        for (x = 0; x < blocks; x++) {
+            uint8_t *gob = out + (size_t)((g / 16 * blocks + x) * 16 + g % 16) * 512;
+            const uint8_t *src = in + (size_t)g * 8 * stride + x * 64;
+            for (i = 0; i < 32; i++)
+                memcpy(gob + i * 16, src + ((i >> 1 & 6) | (i & 1)) * stride + ((i << 3 & 16) | (i << 1 & 32)), 16);
+        }
 }
 
 // Where player i's screen goes among n on a W x H display: 1 full, 2 side by side, 3-4 2x2, 5-8 3x3 around an empty

@@ -34465,3 +34465,271 @@ Commit and push. First note that we may replace these later with sequenced versi
 
 - tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad NOTE="Possible la
 
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; git add -u && git commit -qm "Switch: play the DSi edition's streamed tracks in stages 123-131  Co-Authored-By: Claude S
+
+## Claude
+
+I committed and pushed the streamed tracks as `2818322` on `ps2-port`. `make compare` reported `zeldaalttp.gba: OK`.
+
+The note about possibly replacing them with sequenced versions for each console (NES/Famicom, Game Boy, SNES/Super Famicom) is in the planning doc as an open item, and in the walkthrough.
+
+The tracks, like the new controls, still need a listen and a test on the console.
+
+## User
+
+https://mario.wiki.gallery/images/d/dc/DiddyDixie.jpg
+
+## Claude
+
+That link looks like a Donkey Kong picture (Diddy and Dixie Kong, going by the filename), but I haven't opened it. What would you like me to do with it?
+
+If it's for this project, for example as an icon or artwork for the Switch app, tell me and I'll download it. Bear in mind that Nintendo artwork shouldn't be committed to the repo or shared in a build, like the other game assets. If you pasted it by mistake, just ignore this.
+
+## User
+
+I've been testing performance in 1080p mode with 8 players and the frame rate is not great. I'd like to provide a log
+
+## Claude
+
+Sure. The port writes it to `sdmc:/switch/fourswords/log.txt` on the SD card. Copy it somewhere on this computer and give me the path, or paste it here. Copy it before you start the game again, in case the next run overwrites it.
+
+You can also watch it live over the network. Open nxlink on the Switch's homebrew menu (press Y), then run:
+
+```
+/opt/devkitpro/tools/bin/nxlink -a SWITCH_IP -s build/switch/fourswords.nro
+```
+
+Every 10 seconds or so it logs the frame rate, late frames, and the time spent drawing, running the game and putting the picture on screen. That should show which part is too slow at 1080p.
+
+**To make the log most useful:**
+- Stay in a stage with all 8 players for at least 30 seconds, ideally somewhere that feels slow.
+- If you can, do the same spot once at 720p (handheld, or a TV set to 720p) for comparison.
+- Tell me which stage it was, which sound mode you used, and whether you were docked.
+
+## User
+
+Now logging
+
+## Claude
+
+Okay. Send me the log or its path when you're done. If you started it with `nxlink -s` in a terminal, you can paste that output instead.
+
+## User
+
+I started it in the Antigravity terminal. Can you read that?
+
+## Claude
+
+No, I can't see what's in another terminal. Either select the output there, copy it and paste it here, or save it to a file I can read. For the file, stop that run and start it again like this:
+
+```
+cd /home/alex/Documents/zeldaalttp-ps2
+/opt/devkitpro/tools/bin/nxlink -a SWITCH_IP -s build/switch/fourswords.nro 2>&1 | tee /tmp/nxlink.log
+```
+
+Then just tell me when you've played for a bit, and I'll read `/tmp/nxlink.log`. If you'd rather not restart, `sdmc:/switch/fourswords/log.txt` on the SD card should have the same lines afterwards.
+
+## User
+
+The terminal didn't have output beyond "server active". Does it output a log somewhere?
+
+## Claude
+
+Let me check where the port sends its log.
+
+- tool `Bash`: Find where the Switch build writes its log
+
+## Claude
+
+Yes, but only to the SD card, so I was wrong earlier: nxlink won't show it. The port redirects its log to `sdmc:/switch/fourswords/log.txt` ([nx.h:419](tools/switch/nx.h#L419)), which is why the terminal stopped at "server active".
+
+To get it to me:
+1. Close the game on the Switch.
+2. **Don't launch it again yet.** Each launch overwrites the log.
+3. Copy `switch/fourswords/log.txt` from the SD card to this computer, by USB, the card itself or FTP, whichever you normally use.
+4. Tell me where you put it.
+
+If you'd like the log to appear live in the terminal next time, I can change the build to send it over nxlink as well as to the file.
+
+## User
+
+Yes, please change it to send over nxlink as well
+
+- tool `Bash`: Read the log setup and includes
+
+- tool `Bash`: Add nxlink log output and rebuild the Switch app
+
+- tool `Bash`: Add the missing header and rebuild
+
+- tool `Bash`: Note the change in the walkthrough
+
+## Claude
+
+I changed the build so the log now goes over nxlink as well as to `log.txt`. It compiles, but I haven't run it on the console.
+
+You only need to send the new `.nro`. `port.gba` was rebuilt too, so copy it to the SD card as well, or the app may refuse the old one. Then open nxlink on the Switch (press Y in the homebrew menu) and run:
+
+```
+cd /home/alex/Documents/zeldaalttp-ps2
+/opt/devkitpro/tools/bin/nxlink -a SWITCH_IP -s build/switch/fourswords.nro 2>&1 | tee /tmp/nxlink.log
+```
+
+- **What you should see:** after "server active", lines such as the DSi music message and the screen size. During play, a frame-rate report appears about every 10 seconds.
+- **If nothing appears:** the same lines are still in `sdmc:/switch/fourswords/log.txt`.
+- **Slow network:** lines can be dropped from the terminal rather than stalling the game. The file keeps all of them.
+
+When you've done your 1080p run with 8 players, tell me and I'll read `/tmp/nxlink.log`. The change isn't committed yet.
+
+## User
+
+I copied a log to the VM shared folder
+
+- tool `Bash`: Locate the VM shared folder and log
+
+- tool `Read`: /media/sf_VirtualBox_Shared_Folder/log.txt
+
+## Claude
+
+The log shows where the time goes. I'll check the scaling code before suggesting a fix.
+
+- tool `Bash`: Read the scaler and past performance notes
+
+## Claude
+
+**The bottleneck is putting the picture on screen, not the game.** With 8 players in a stage at 1080p:
+
+| Part, per frame | Time | Runs on |
+|---|---|---|
+| Drawing the 8 views | 8.6 ms | main core |
+| Game logic | 3.5 ms | main core |
+| **Screen output (scaling and display conversion)** | **27.2 ms** | second core |
+
+- **Why it's exactly 30 fps:** a frame has to be ready every 16.7 ms to reach 60. Screen output takes longer than that, so every frame waits for a second screen refresh.
+- **Sound gaps:** the sound queue ran empty on all 600 frames of each report, so you probably heard choppy audio. That should go away at full speed.
+- **Menus are close to the limit too:** screen output was 15.9 ms there with a single picture.
+- **The rest is fine:** drawing plus game logic is about 12 ms.
+
+**Options**
+1. **Split screen output across two cores (my recommendation).** The Switch has a third core that the port doesn't use for this, so each would scale four of the eight views. I estimate roughly 15 ms, which would reach 60 fps without much to spare. The display conversion may not split, and the log doesn't time it separately, so I'd add that too.
+2. **Speed up the scaler** by processing several pixels at once with the CPU's vector instructions. It's more work, and could be added to option 1 if that falls short.
+3. **Always output 720p** and let the console stretch it to 1080p. This is the simplest, with well under half the pixels, but the picture would be softer on your TV.
+4. **Scale on the graphics chip.** This is the best long-term answer and already in the plan, but it's much more work.
+
+Should I go ahead with option 1?
+
+## User
+
+Yes
+
+- tool `Bash`: Read the scaler test and timing log lines
+
+- tool `Bash`: Split scaling over two cores, test, and build
+
+- tool `Bash`: Fix the name clash and rebuild
+
+- tool `Bash`: Record the change in the walkthrough
+
+## Claude
+
+Screen output is now split across two cores. It builds and the scaler test passes, but I haven't measured the speed, which only the console can tell us.
+
+The second core takes the top half of every screen and the third core the bottom half, so the work is even with any number of players, including in menus.
+
+Please repeat the same run (8 players, 1080p, in a stage). Copy both `build/switch/fourswords.nro` and `port.gba` to the SD card, then put the new `log.txt` in the shared folder.
+
+The line to look at now reads like `screen output X ms (scaling Y)`:
+- **60 fps with output under about 15 ms:** it's fixed.
+- **Still slow, mostly scaling:** next I'd speed up the scaler with the CPU's vector instructions.
+- **Still slow, mostly the rest (X minus Y):** the display conversion is the problem. Then it's a choice between handling that conversion ourselves, outputting 720p, or scaling on the graphics chip.
+
+Also check that the picture has no seam or flicker halfway down each screen.
+
+Nothing from today is committed yet (this and the nxlink logging). I'll commit once you've confirmed it on the console.
+
+## User
+
+I didn't see a seam or flicker, but performance is still bad. Check the log in the shared folder
+
+- tool `Bash`: Read the new console log
+
+## Claude
+
+**Splitting the work helped, but not enough.** It's still 30 fps in a stage:
+
+| Screen output, 8 players at 1080p | Before | Now |
+|---|---|---|
+| Total | 27.2 ms | 18.5 ms |
+| Scaling | not timed | 8.8 ms |
+| Display conversion | not timed | about 9.8 ms |
+
+60 fps needs under 16.7 ms, so we're about 2 ms over, and more is needed for headroom.
+
+**The display conversion is now the biggest part.** It's the system library rearranging the finished picture into the layout the screen needs, on one core. It costs about 9.8 ms whatever is on screen, including menus.
+
+**What I recommend:** do that conversion ourselves and split it across the same two cores as the scaling. If it splits evenly, screen output would be about 14 ms, enough for 60 fps. That's an estimate, and the margin is small. I'd base the memory layout on the library's source on GitHub, and check it on the PC where I can. If it still falls short, speeding up the scaler with vector instructions is next.
+
+**A new stutter, probably my fault:** the longest frame is now 80–93 ms, up from about 33 ms, even in menus where almost no other frame is late. My guess is that my logging change now writes each line to the SD card immediately, pausing the game briefly at every 10-second report. I haven't confirmed that. I'd fix it by moving the card writes off the game's core.
+
+Should I do both?
+
+## User
+
+Yes. Is there a reason that rebuilding the Switch app takes so long?
+
+## Claude
+
+I'll start with the build question, since I need to read the script anyway.
+
+- tool `Bash`: Read the build script and machine size
+
+- tool `Bash`: Read the compile scripts and the library's framebuffer source
+
+## Claude
+
+The library's conversion is simple and splits cleanly into rows. I'll write our own version, test it on the PC against the library's layout, and move the log's card writes to their own thread.
+
+- tool `Bash`: Own display conversion on two cores, queued log writes, test and build
+
+- tool `Bash`: Fix the declaration order, rebuild with timing, and note it
+
+## Claude
+
+I've made both fixes. The build succeeds and the PC test shows our screen layout matching byte for byte at 720p and 1080p, but neither change has run on the console yet.
+
+- **Display conversion:** the port now does it itself, split across the two screen cores.
+- **Stutter:** log lines are now written to the card by a separate thread.
+
+Please repeat the 8-player 1080p run with the new `fourswords.nro` and `port.gba`, then put `log.txt` in the shared folder. We want 60 fps in a stage and a longest frame back near 33 ms or less. Also check that the picture looks right docked and handheld, since a mistake in the layout would show as scrambled blocks.
+
+**Why the build is slow:** the last one took 7 minutes.
+- **It translates the whole game into C:** that's 27 large files, plus the port's own code.
+- **It compiles them twice:** once for the PC test program and once for the Switch.
+- **Nothing is reused:** every file is recompiled even if you only changed one line of Switch code.
+- **It underuses the machine:** only 2 files compile at a time, though this VM has 8 cores.
+
+**It can be much faster.** The build could skip files whose contents haven't changed, which should bring a Switch-code change like today's down to well under a minute (my estimate). It could also compile more files at once for full rebuilds, within the 4 GB memory limit I run builds under. It's a small change to the build scripts. Want me to make it after this test?
+
+## User
+
+Alright, I've tested on the Switch. With 8 players it can now keep 60 FPS. CPU usage hovers at about 75% on Core 1, 85% on Cores 2 and 3, and 40% on Core 4. The GPU work does seem unnecessary at this point, but I'll consider doing it if the need presents itself.
+
+- tool `Bash`: Check for a newer console log
+
+- tool `Bash`: Record the console result
+
+## Claude
+
+That's good news: 8 players at 60 fps. I've recorded your CPU figures and the decision to leave GPU scaling for later in the walkthrough.
+
+**The headroom is modest.** The busiest cores are at about 85%, so a heavier stage or a new feature that costs screen time could bring back dropped frames. If that happens, I'd try speeding up the scaler before moving to the GPU.
+
+**One thing I can't confirm yet:** whether the 80–93 ms stutter is gone. The log in the shared folder is still the 10:37 one from before the fix. When convenient, copy over the log from this latest run and I'll check the longest frame times.
+
+Today's changes aren't committed: the log over nxlink and on its own thread, and the two-core scaling and conversion. Should I commit and push them? After that I can speed up the build, if you'd like.
+
+## User
+
+I think the stutter is gone as far as I can tell. Let's commit and push and then speed up the build
+
+- tool `Bash`: Check, archive, commit, push, then look at the code generator
+
