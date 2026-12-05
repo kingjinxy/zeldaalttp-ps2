@@ -226,6 +226,7 @@ static int lv_load(const char *path, int stage)
     theme = tileset == 7 || tileset == 9 ? 1 : tileset == 8 ? 2 : 0;
     if (theme)
         lv_theme_sheets(theme);
+    dsi_stage_stream(stage);
     lv_type_table(0x0814AB24, 639, 6404);
     lv_type_table(0x0814791C, 638, 2 * 6404);
     // the stage map list and the tileset list take over entry LV_SLOT of the GBA's tables

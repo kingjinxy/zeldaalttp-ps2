@@ -2413,3 +2413,18 @@ kinds.
   sound-mix toggle from X to a right stick click. Sideways Joy-Con: by position (right interact, bottom sword, left
   item), stick click = map.
 - State: built; the mapping is Switch-only code and has not run on the console.
+
+## Step 116: the DSi's streamed tracks (2026-12-04)
+
+- The Anniversary Edition's eight `.wave` files are mono recordings (the user pointed at a rip of them; identical to
+  the files in `fsae.app`). `knife_sound.bin` gives each one's loop start and end in samples, rate (16384 or 23802 Hz,
+  not the rip headers' 16000/24000), volume and format (2: IMA ADPCM, low nibble first; 0: signed 8-bit).
+- Which stage plays which: a 9-entry table of song numbers at ARM9 0x02103696 (491-497, minus 490 = stream), read at
+  `0x2049a00`: stages 123-131 are tri_gnd, yum_fie, zelda_gnd, tri_cas, yum_dng, zelda_gnd, tri_gnd, yum_tal,
+  zelda_und. The order matches each stage's look. `zelda_tit` is in none of them.
+- In those stages the GBA's background song is 408 (logged); `dsi.h` plays the recording in its place, in the "DSi
+  music" sound mode only, following 408's restarts, pause, stop and fade. The volume byte is applied linearly
+  (assumed). Other songs and jingles stay sequenced.
+- Checked on the PC host: all nine load and play (`--wav`), no clipping, level close to stage 135's sequenced music.
+  Not listened to, and not compared with the DSi.
+- Possible later change (user, 2026-12-04): replace the streamed recordings with sequenced versions matching each console (NES/Famicom, Game Boy, SNES/Super Famicom).

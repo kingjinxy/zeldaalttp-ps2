@@ -16,6 +16,26 @@ static struct { short *s; int n, loop; u32 rate; } sDsiWave[4][256];
 static const u8 *sSdat;
 static u32 sSdatSize;
 static int sDsi;  // chosen (and loaded)
+static const u8 *sDsiRom;
+static u32 sDsiRomSize;
+
+// DSi stages 123-131 play a recording in place of the stage's song, 408: sStream.name, set by the stage loader
+// (dsi_stage_stream), decoded from the user's file when the song first starts.
+static struct {
+    const char *name, *loaded;
+    short *s;
+    u32 n, loop, end, rate;
+    int vol, on;
+    double pos;
+} sStream;
+
+static void dsi_stage_stream(int stage)
+{
+    // the DSi game's table by stage (ARM9 0x02103696, songs 491-497)
+    static const char *const names[9] = { "tri_gnd", "yum_fie", "zelda_gnd", "tri_cas", "yum_dng", "zelda_gnd",
+                                          "tri_gnd", "yum_tal", "zelda_und" };
+    sStream.name = stage >= 123 && stage <= 131 ? names[stage - 123] : NULL;
+}
 
 struct DsiTrack {
     u32 pc, stack[4], loopAt[4];
@@ -92,12 +112,84 @@ static int dsi_load(const char *path)
         if (!memcmp(rom + i, "SDAT\xff\xfe\x00\x01", 8)) {
             sSdatSize = rom[i + 8] | rom[i + 9] << 8 | rom[i + 10] << 16 | (u32)rom[i + 11] << 24;
             if (i + sSdatSize <= (u32)size) {
+                sDsiRom = rom, sDsiRomSize = size;
                 sSdat = rom + i;
                 return 1;
             }
         }
     free(rom);
     return 0;
+}
+
+static u32 rom32(u32 o) { return o + 4 <= sDsiRomSize ? sDsiRom[o] | sDsiRom[o + 1] << 8 | sDsiRom[o + 2] << 16 | (u32)sDsiRom[o + 3] << 24 : 0; }
+
+// a file in the ROM's root directory: its offset, and its size in *size; 0 none
+static u32 dsi_rom_file(const char *name, u32 *size)
+{
+    u32 fnt = rom32(0x40), fat = rom32(0x48), o = fnt + rom32(fnt), id = rom32(fnt + 4) & 0xFFFF;
+    while (o < sDsiRomSize && sDsiRom[o]) {
+        u32 len = sDsiRom[o] & 127, dir = sDsiRom[o] & 128;
+        if (o + 1 + len > sDsiRomSize)
+            break;
+        if (!dir && len == strlen(name) && !memcmp(sDsiRom + o + 1, name, len)) {
+            u32 a = rom32(fat + 8 * id), b = rom32(fat + 8 * id + 4);
+            *size = b - a;
+            return a < b && b <= sDsiRomSize ? a : 0;
+        }
+        id += !dir;
+        o += 1 + len + (dir ? 2 : 0);
+    }
+    return 0;
+}
+
+static const short sImaSteps[89] = {
+    7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107,
+    118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963,
+    1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894,
+    6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794,
+    32767 };
+
+// decode sStream.name: its entry in knife_sound.bin gives {loop start, loop end (samples), rate, -, volume, .., format}
+// and the name at +21; format 2 is IMA ADPCM (mono, low nibble first, no header), 0 signed 8-bit
+static int dsi_stream_load(void)
+{
+    char file[32];
+    u32 tab, tabSize, data, size, o, k, n, e = 0;
+    int pred = 0, index = 0, adpcm;
+    if (sStream.loaded == sStream.name)
+        return sStream.s != NULL;
+    sStream.loaded = sStream.name;
+    free(sStream.s), sStream.s = NULL;
+    snprintf(file, sizeof file, "\\%s.wave", sStream.name);
+    if (!(tab = dsi_rom_file("knife_sound.bin", &tabSize)) || !(data = dsi_rom_file(file + 1, &size)))
+        return 0;
+    for (o = 21; o + strlen(file) < tabSize && !e; o++)
+        if (!memcmp(sDsiRom + tab + o, file, strlen(file) + 1))
+            e = tab + o - 21;
+    if (!e)
+        return 0;
+    adpcm = sDsiRom[e + 19] == 2;
+    n = adpcm ? 2 * size : size;
+    sStream.loop = rom32(e), sStream.end = rom32(e + 4), sStream.rate = rom32(e + 8), sStream.vol = sDsiRom[e + 16];
+    if (sStream.end > n)
+        sStream.end = n;
+    if (sStream.loop >= sStream.end || !sStream.rate || !(sStream.s = malloc(n * 2)))
+        return 0;
+    for (k = 0; k < n; k++) {
+        if (adpcm) {
+            int nib = sDsiRom[data + k / 2] >> (k & 1) * 4 & 15, step = sImaSteps[index];
+            int diff = (step >> 3) + (nib & 4 ? step : 0) + (nib & 2 ? step >> 1 : 0) + (nib & 1 ? step >> 2 : 0);
+            pred += nib & 8 ? -diff : diff;
+            pred = pred > 32767 ? 32767 : pred < -32767 ? -32767 : pred;
+            index += (nib & 7) < 4 ? -1 : ((nib & 7) - 3) * 2;
+            index = index < 0 ? 0 : index > 88 ? 88 : index;
+            sStream.s[k] = pred;
+        } else
+            sStream.s[k] = (signed char)sDsiRom[data + k] * 256;
+    }
+    fprintf(stderr, "DSi stream %s: %u samples, loop %u-%u at %u Hz\n", sStream.name, n, sStream.loop, sStream.end,
+            sStream.rate);
+    return 1;
 }
 
 static int dsi_wave(int arc, int i)  // decode wave i of archive arc once
@@ -335,8 +427,15 @@ static void dsi_start(int song)  // 0 or one without a sequence: silence
             sDsiVoice[i].on = 0;
     memset(S->track, 0, sizeof S->track);
     S->song = e ? song : 0;
+    if (S == sDsiSlot)
+        sStream.on = 0;
     if (!e)
         return;
+    if (S == sDsiSlot && song == 408 && sStream.name && dsi_stream_load()) {
+        sStream.on = 1, sStream.pos = 0;
+        S->tempo = 120, S->counter = 0, S->gain = 1, S->paused = 0;
+        return;  // no tracks are opened: only the recording sounds
+    }
     S->data = dsi_file(d16(e));
     S->data += d32(S->data + 0x18);
     S->bank = d16(e + 4), S->vol = sSdat[e + 6] ? sSdat[e + 6] : 100;  // 421, 422: 0 in the table, raised by the DSi game
@@ -444,6 +543,16 @@ static void dsi_next(float *left, float *right)
         for (i = 0; i < DSI_VOICES; i++)
             if (sDsiVoice[i].on && !sDsiVoice[i].slot->paused)
                 dsi_voice(&sDsiVoice[i], sDsiLen);
+        if (sStream.on && !sDsiSlot[0].paused) {
+            float gain = sStream.vol / 127.0f * sDsiSlot[0].gain;
+            for (i = 0; i < sDsiLen; i++, sStream.pos += sStream.rate / 48000.0) {
+                float x;
+                if (sStream.pos >= sStream.end)
+                    sStream.pos -= sStream.end - sStream.loop;
+                x = sStream.s[(u32)sStream.pos] * gain;
+                sDsiBlock[i][0] += x, sDsiBlock[i][1] += x;
+            }
+        }
     }
     *left += sDsiBlock[sDsiRead][0] * level;
     *right += sDsiBlock[sDsiRead][1] * level;

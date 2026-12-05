@@ -34273,3 +34273,195 @@ Before committing, I'll run the matching check, update the conversation archive,
 
 - tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad make compare 2>&1
 
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2 T="Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>" git add -u -- . ':!tools/switch/dsi.h' ':!tools/dsi_music.p
+
+## Claude
+
+I committed and pushed to `ps2-port` on GitHub (kingjinxy/zeldaalttp-ps2). `make compare` reported `zeldaalttp.gba: OK`, and the branch now matches the remote.
+
+There are two new commits:
+1. **Switch work:** screen scaling, DSi stages and themed Links, DSi controls, the stage 128 crash fix, docs and the conversation archive.
+2. **DSi music without sample interpolation:** kept separate so you can revert it on its own if you don't like how it sounds.
+
+- **More than today's work went up:** the push carried 49 commits in all, because earlier ones on this branch hadn't been pushed yet.
+- **Not yet tested on the console:** the new controls, scaling and DSi stages are committed without a hardware run, and you haven't confirmed the sound change by ear. If something's wrong, I'll fix it in a follow-up commit.
+
+## User
+
+Wget this https://fi.zophar.net/soundfiles/nintendo-ds-2sf/legend-of-zelda-the-four-swords-anniversary-edition/Legend%20of%20Zelda%2C%20The%20-%20Four%20Swords%20Anniversary%20Edition%20%28EMU%29.zophar.zip
+
+It's ripped music files from the DSi version. You should be able to find the exact files in the .app DSi file
+
+- tool `Bash`: S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; mkdir -p $S/zoph/dl $S/zoph/x; cd $S/zoph wget -q -O dl/
+
+## Claude
+
+The zip holds a sequenced-music library (NCSF) and eight `.genh` streamed tracks. I'll check each against your `.app`.
+
+- tool `Bash`: S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; cat > $S/zoph/cmp.py <<'EOF' import sys,struct,zlib,glob
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; grep -rniE "tri_cas|yum_|zelda_gnd|zelda_tit|stream|STRM" docs/*.md tools/switch/dsi.h tools/switch/dsi_level.h tools/ds
+
+## Claude
+
+I downloaded the zip to the scratchpad, and you're right: everything in it is in your `.app`, byte for byte.
+
+| In the zip | In the `.app` |
+|---|---|
+| `knife_sound.ncsflib` (the sound library behind the 41 `.minincsf` songs and jingles, numbered 400–441) | The whole 1.5 MB sound archive is identical, at offset `0x1AAA00` |
+| 8 `.genh` files | The audio data of each appears whole and unchanged; the app's names for them end in `.wave` |
+
+**The eight streamed tracks are new to us.** I found no mention of them in our DSi music code or docs. Unlike the other music, they're plain recordings rather than sequences:
+
+| Track | Format | Rate |
+|---|---|---|
+| `tri_cas`, `tri_gnd` | mono, compressed (IMA ADPCM) | 24 kHz |
+| `yum_dng`, `yum_fie`, `yum_tal` | mono, 8-bit | 16 kHz |
+| `zelda_gnd`, `zelda_tit`, `zelda_und` | mono, 8-bit | 16 kHz |
+
+Going by the names, these are probably the Realm of Memories music: `tri` for A Link to the Past, `yum` for Link's Awakening and `zelda` for the original NES game. I haven't listened to them or checked which stage plays which.
+
+**What this means for the sound question:** the `.minincsf` songs come from the same data our player already reads, so they aren't a recording of how the DSi sounds. Playing them in an NCSF player would only show how that player interprets the data, though it could be a useful second opinion next to ours.
+
+**Possible next step:** play these eight tracks in the Realm of Memories stages. It should be simple, since they only need decoding and looping. The main work is finding which track the game uses for each stage and where each one loops. Should I do that?
+
+## User
+
+Let's get the streamed tracks playing
+
+## Claude
+
+First I'll look at how our player picks songs, and at where the DSi code names these streams.
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; sed -n 300,520p tools/switch/dsi.h; grep -nE "dsi_[a-z_]+\(|sDsi\b" tools/switch/boot.c tools/switch/nx.h | head -30
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; python3 - <<'EOF' import struct,re r=open('reference/dsi/fsae.app','rb').read() u=lambda o:struct.unpack_from('<I',r,o)[
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; python3 - <<'EOF
+
+## Claude
+
+`knife_sound.bin` is the stream table: each entry has a loop start, a loop end, a volume and a filename. Decoding all of it:
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; python3 - <<'EOF' import struct r=open('reference/dsi/fsae.app','rb').read() d=r[0x1aa600:0x1aa600+960] print(d[:16].hex
+
+## Claude
+
+The table gives loop points in samples for all eight tracks. Next is which stage plays which, so I'll look at the stage descriptors and the DSi code.
+
+- tool `Bash`: S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; cd /home/alex/Documents/zeldaalttp-ps2; sed -n '/lv_load
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; python3 - <<'EOF' import struct S='/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099ef
+
+- tool `Bash`: S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; cd $S/lv; head -12 arm9.s; objdump=arm-none-eabi-objdump
+
+- tool `Bash`: cd /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/lv; awk '/^ 208ce80:/,/^ 208cf70:/' a.s | cut -f3- | pas
+
+- tool `Bash`: cd /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/lv; python3 - <<'EOF' import struct a=open('arm9.bin','r
+
+- tool `Bash`: cd /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/lv; head -c0 x; rm -f x; grep -A1 -E "^ 20498[89a-f][0-9
+
+- tool `Bash`: cd /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/lv; cat > r.py <<'EOF' import struct a=open('arm9.bin','
+
+## Claude
+
+The DSi code has the stream numbers: stream = song number − 490, in a table by stage that I'm now matching to the 18 stages.
+
+- tool `Bash`: cd /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/lv; cat > r2.py <<'EOF' import struct a=open('arm9.bin',
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad sed -i 's|^      
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; grep -nE "dsi_follow|dsi_next|sWav\b|static void audio|mix_frame|sound_frame" tools/switch/*.h tools/switch/boot.c | hea
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad for n in 123 124 
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad cat > $S/ctl/log.
+
+## User
+
+[Request interrupted by user for tool use]
+
+## User
+
+Is it still running?
+
+- tool `Bash`: Check for leftover processes and file changes
+
+## Claude
+
+No, nothing is still running: I found no build, test or emulator process.
+
+The interrupted command left this behind:
+- **Temporary log line:** [dsi.h:470](tools/switch/dsi.h#L470) still has a debug line that records which song the game starts. It's the only uncommitted change.
+- **Build cut off:** the build that was adding that line stopped partway. `build/switch/fourswords.nro` and `port.gba` date from 19:33, from my earlier logging build. They contain debug logging too, so don't treat them as a clean build.
+
+**Streamed tracks so far:** they aren't playing yet, but I've worked out what plays where from the DSi code:
+
+| Stage | Track | Stage | Track | Stage | Track |
+|---|---|---|---|---|---|
+| 123 | `tri_gnd` | 124 | `yum_fie` | 125 | `zelda_gnd` |
+| 126 | `tri_cas` | 127 | `yum_dng` | 128 | `zelda_gnd` |
+| 129 | `tri_gnd` | 130 | `yum_tal` | 131 | `zelda_und` |
+
+What's left is to find which of the game's songs each track replaces, add playback with looping to our player, remove the log line and rebuild.
+
+I've stopped here. Should I carry on, or did you want something done differently?
+
+## User
+
+Carry on
+
+## Claude
+
+Carrying on: I'll rebuild with the log line and note which song each stage starts. This takes a few minutes.
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad timeout 590 syste
+
+## Claude
+
+Every stage 123–131 starts song **408** as its background music, so the streams will replace 408. Now the loader.
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; python3 $S/ctl/l
+
+- tool `Read`: /home/alex/Documents/zeldaalttp-ps2/tools/switch/dsi.h
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; cat > /tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad/ctl/st.py <<'
+
+## Claude
+
+All nine stages load and loop-range their track. Now checking that the recorded output looks like music at a sensible volume, next to a sequenced stage.
+
+- tool `Bash`: S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad; cd /home/alex/Documents/zeldaalttp-ps2 timeout 100 $S/sw
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; cat >> "docs/Running Walkthrough.md" <<'EOF'  ## Step 116: the DSi's streamed tracks (2026-12-04)  - The Anniversary Edi
+
+## Claude
+
+The streamed tracks now play in stages 123–131, and the build is ready in `build/switch/` (copy `fourswords.nro` and `port.gba`). I haven't listened to them or run them on the console.
+
+**To hear them:** copy `fsae.app` alongside as before. At the start menu, press X until it reads "DSi music", then pick a stage with L/R. The tracks only play in that sound mode.
+
+**What I checked on the PC build**
+- All nine stages load their track, with no clipping.
+- Their volume is close to the sequenced music in stage 135.
+
+**How it works**
+- Each recording replaces the stage's normal background song, and pauses, restarts and fades with it.
+- Loop points and playback rates come from the game's own table. The rates (16384 and 23802 Hz) differ slightly from the rip's 16000 and 24000.
+- Jingles and other songs still play as before, as do stages 132–140.
+
+**What to listen for**
+- **Loop seams:** clicks or jumps when a track repeats.
+- **Pitch and speed:** compare with the DSi if you can, since the rates come from my reading of the table.
+- **Balance against sound effects:** I assumed how the table's volume value applies.
+
+One of the eight, `zelda_tit`, isn't used by any of these stages. Going by its name it's probably a title tune, and I haven't hooked it up.
+
+These changes aren't committed. Do you want to listen first, or should I commit and push now?
+
+## User
+
+Commit and push. First note that we may replace these later with sequenced versions matching each console (NES/Famicom, Game Boy, SNES/SFC)
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/-home-alex-Documents-zeldaalttp-ps2/93b91fe6-ec1b-4c3a-976d-9c1099efa5e9/scratchpad NOTE="Possible la
+

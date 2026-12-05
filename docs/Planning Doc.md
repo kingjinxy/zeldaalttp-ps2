@@ -467,3 +467,8 @@ the game on the Switch host only; the PS2 port needs the same.
 - Host memory model: translated code keeps GBA addresses in u32 registers, so it needs a 32-bit host
   (PS2 EE; PC with -m32) where symbols are host addresses and GBA ranges (0x02000000+) are mapped by
   GBA_PTR, or the GBA-address-space model of tr_check (all memory in arrays at GBA addresses).
+
+## DSi streamed music
+
+- [x] Stages 123-131 play the DSi edition's recordings (walkthrough step 116).
+- [ ] Possible later change (user, 2026-12-04): replace the streamed recordings with sequenced versions matching each console (NES/Famicom, Game Boy, SNES/Super Famicom).
