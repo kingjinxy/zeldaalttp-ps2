@@ -171,16 +171,9 @@ class Voice:
                 self.pos = self.loop + (self.pos - self.loop) % span
         else:
             alive = self.pos < size
-        i = at.astype(np.int64)
-        f = at - i
-
-        def get(j):
-            if self.loop is not None:
-                j = np.where(j >= size, j - (size - self.loop), j)
-            return np.where((j >= 0) & (j < size), self.s[np.clip(j, 0, size - 1)], 0.0)
-
-        a, b, c, e = get(i - 1), get(i), get(i + 1), get(i + 2)  # Catmull-Rom
-        v = b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - e + f * (3 * (b - c) + e - a)))
+        v = self.s[np.clip(at.astype(np.int64), 0, size - 1)]  # no interpolation, as the DS sound hardware
+        if not alive:
+            v = np.where(at < size, v, 0.0)
         prev = gains if self.last is None else self.last
         ramp = (np.arange(1, n + 1) / n)[:, None]
         out += v[:, None] * (prev + (gains - prev) * ramp)

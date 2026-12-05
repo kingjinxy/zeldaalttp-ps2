@@ -390,8 +390,7 @@ static void dsi_voice(struct DsiVoice *v, int n)  // add n samples into sDsiBloc
         v->last[0] = to[0], v->last[1] = to[1];
     step = v->rate * pow(2, semis / 12) / 48000;
     for (i = 0; i < n; i++, v->pos += step) {
-        int k, j;
-        float f, s[4], x, ramp = (i + 1.0f) / n;
+        float x, ramp = (i + 1.0f) / n;
         if (v->pos >= v->n) {
             if (v->loop < 0) {
                 v->on = 0;
@@ -399,15 +398,7 @@ static void dsi_voice(struct DsiVoice *v, int n)  // add n samples into sDsiBloc
             }
             v->pos = v->loop + fmod(v->pos - v->loop, v->n - v->loop);
         }
-        k = (int)v->pos;
-        f = v->pos - k;
-        for (j = 0; j < 4; j++) {
-            int at = k - 1 + j;
-            if (at >= v->n && v->loop >= 0)
-                at -= v->n - v->loop;
-            s[j] = at >= 0 && at < v->n ? v->s[at] : 0;
-        }
-        x = s[1] + 0.5f * f * (s[2] - s[0] + f * (2 * s[0] - 5 * s[1] + 4 * s[2] - s[3] + f * (3 * (s[1] - s[2]) + s[3] - s[0])));
+        x = v->s[(int)v->pos];  // no interpolation, as the DS sound hardware plays samples
         sDsiBlock[i][0] += x * (v->last[0] + (to[0] - v->last[0]) * ramp);
         sDsiBlock[i][1] += x * (v->last[1] + (to[1] - v->last[1]) * ramp);
     }
