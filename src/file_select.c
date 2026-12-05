@@ -4101,12 +4101,22 @@ void sub_08026ACC(struct Entity *this)
 }
 
 
+// In the Switch port the Anniversary Edition's subtypes 111-113 share these (9 there): 112 and 113 start without the
+// jingles; 111 and 112 end silently and leave the music; 113 ends the battle music a 111 started.
+#ifdef PLATFORM_SWITCH
+#define WAVE_IS(this, s) ((this)->subtype == (s))
+#else
+#define WAVE_IS(this, s) 0
+#endif
+
 void sub_08026B80(struct Entity *this)
 {
     if ((gUnknown_0201F000[this->unk52] & this->unk68.w) == this->unk68.w) {
-        play_sound(0x80020000);
-        play_sound(0x800D01A7);
-        if (this->unk16 != 0) {
+        if (!WAVE_IS(this, 112) && !WAVE_IS(this, 113)) {
+            play_sound(0x80020000);
+            play_sound(0x800D01A7);
+        }
+        if (this->unk16 != 0 && !WAVE_IS(this, 112) && !WAVE_IS(this, 113)) {
             play_sound(0x1A1);
             gUnknown_03006C80.unk26 = 0x1A1;
         }
@@ -4150,9 +4160,10 @@ void sub_08026C50(struct Entity *this)
     if (t == 0) {
         if (this->parameter != 0xFF)
             gUnknown_0201F000[this->unk52] |= gUnknown_08137B10[this->parameter & 31];
-        if (!(this->parameter & 0x80))
+        if (!(this->parameter & 0x80) && !WAVE_IS(this, 111) && !WAVE_IS(this, 112))
             play_sound(16);
-        if (this->unk16 != 0) {
+        if (this->unk16 != 0 && !WAVE_IS(this, 111) && !WAVE_IS(this, 112)
+            && (!WAVE_IS(this, 113) || gUnknown_03006C80.unk26 == 0x1A1)) {
             gUnknown_03006C80.unk26 = t;
             sub_0803A20C();
         }

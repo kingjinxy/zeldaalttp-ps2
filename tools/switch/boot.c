@@ -645,6 +645,7 @@ static void link_exchange(void)
 }
 
 static double now(void);
+#include "dsi_level.h"
 #ifdef __SWITCH__
 #include "nx.h"
 #else
@@ -967,6 +968,10 @@ int main(int argc, char **argv)
             sMash = strtoul(v, 0, 10);
         } else if (!strcmp(o, "--together")) {
             sTogether = atoi(v);
+        } else if (!strcmp(o, "--dsi-level")) {  // STAGE:fsae.app
+            const char *path = strchr(v, ':');
+            if (!path || !lv_load(path + 1, atoi(v)))
+                return fprintf(stderr, "no DSi stage from %s\n", v), 1;
         } else if (!strcmp(o, "--dsi")) {
             if (!dsi_load(v))
                 return fprintf(stderr, "no DSi sound data in %s\n", v), 1;

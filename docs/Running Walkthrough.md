@@ -2273,3 +2273,143 @@ Y still starts with the D-pad's count. The `APPLET_DIAG` code is removed. Built;
   `portrom.py` patches the `movs r3, #3` at 0x080078EC to 7.
 - Tested on the PC host (8 players): 1 lifts 7 and releases, 4 lifts 8, 6 still lifts 4. Not yet run on the console.
 - The PS2 build has the same limit (not patched).
+
+## Step 104: DSi music without sample interpolation (2026-12-04)
+
+The DSi music's midrange didn't sound like the DSi. The DS sound hardware plays samples without interpolation, so
+`dsi.h` and `dsi_music.py` now take the nearest earlier sample instead of Catmull-Rom. Built; the user hasn't listened
+yet, so whether it closes the difference is open. A melonDS build with logging, to compare against, waits on its
+build dependencies.
+
+## Step 105: Switch screen scaling (2026-12-04)
+
+The picture was scaled by nearest neighbour, uneven at 720p and 1080p. `tools/switch/scale.h` does sharp bilinear:
+enlarge by a whole number (at least 2), then bilinear to the final size. Screens are centred with black separator lines
+(3 px at 720p, 4 px at 1080p). `scale_test.c` checks it on the PC (passes). Expanded views are set aside for now. Not
+yet run on the console: handheld, TV, docking mid-stage, 1080p speed with many players.
+
+## Step 106: Switch controls (2026-12-04)
+
+- Y and X also act as B and A, ZL and ZR as L and R.
+- Controller 1's ZR (drive player 2) and ZL (drive everyone) now work only when one controller is connected, and
+  controller 1 keeps its own L/R and X (sound switch) jobs as well. Driven players don't get the held trigger as L/R.
+- A single Joy-Con is read sideways: stick as held; right/top = A, bottom/left = B; SL/SR = L/R; - or + = Start; stick
+  click = Select (shows or hides the off-screen player arrows). No debug controls on it. The controller screen is told
+  the Joy-Cons are held horizontally; the text menu also starts on -.
+- Built; not run in Eden or on the console.
+
+## Step 107: the DSi levels, what they use that the GBA lacks (2026-12-04)
+
+Following step 23, read the 18 new stages' descriptors and object lists (8-byte records, `object_subtypes.py`) and
+compared their (type, subtype) pairs with those in all GBA stage and sub-room lists.
+
+- None of the 18 has sub-room slots (descriptor [2] = 0), so no DSi sub-room data is needed.
+- None has a per-room code hook (layer table entry 7, a function pointer on the GBA) or entry 6.
+- 52 object kinds are used; 45 also appear in GBA lists. The other 7: (3,0), (3,7), (3,25), (6,111), (6,112),
+  (6,113), (6,115). The GBA's type 6 handler table has 108 entries, so 111-115 are new code. The type 3 ones weren't
+  checked against the GBA's handlers.
+- Stages 127, 136 and 138 use no new kinds: the first ones to try. This only compares kinds; parameters of shared
+  kinds may differ in meaning.
+- Plan in `DSi Levels and Resolution.md`. Nothing implemented.
+
+## Step 108: a DSi stage playing in the port (2026-12-04)
+
+`tools/switch/dsi_level.h` rewrites one new stage from the user's `fsae.app` as GBA data at load time, in the unused
+space from 0x08800000: map and tileset records (decompressed), palettes as plain copies into `gPaletteBuf2`, and the
+stage's data block. No game code changes. PC host: `boot ... --dsi-level 127:reference/dsi/fsae.app`. Switch: a
+`dsi_level.txt` holding the number, with `fsae.app`, in `sdmc:/switch/fourswords/`.
+
+**Tried and wrong:**
+- Replacing only the four ordinary stage pools: the screenshots looked like a stage but were the GBA's room before the
+  first stage (pool 5, entry 0). Identical pictures for 127 and 136 gave it away. That entry is replaced too.
+- Copying 8 layer-table entries and each list by its format: crash in `sub_08026ACC`, which takes a list by an index
+  past 7. The table runs up to entry 0's list (29 words in stage 127, 50 in 138); some words are values, not pointers.
+  The whole data block is now copied and its pointers shifted.
+
+**Result (PC, 4 players, random input):** 127, 130, 135, 136 and 138 start and run 30,000 frames; 127, 136 and 138
+also 80,000, with no bad memory reads and the stage left by its exit. The other 13 stop at frame 16450, creating objects
+(from 0x0804C1C8 or so) the GBA has no code for. Not run on the Switch; no stage played through by a person; objects not
+compared with the DSi's behaviour. Step 107's survey read only lists 0 and 1, so the further lists may name more new
+kinds.
+
+## Step 109: the Anniversary Edition's new objects (2026-12-04)
+
+- Watched the DSi game in melonDS (method in `DSi Levels and Resolution.md`): 115 is a moving platform. The melonDS
+  GDB stub's log filled `/tmp` (5 GB) before output was discarded.
+- Read the DSi object table (0x020D8598): 111-113 share subtype 9's handler (the enemy wave), 115 shares 22's, and their
+  property rows equal those. The code tells them apart only for sound and music (112, 113 start silently; 111, 112 end
+  silently and leave the music; 113 ends the battle music). 115 skips one call at its start that 22 makes.
+- Ported: `DoObjectEntity` maps the numbers to 9 and 22 (also around `sub_0804C200`); `sub_08026B80` and
+  `sub_08026C50` have the sound differences. `make compare` OK. Recompiling `sub_0804C200` itself failed in rom2c (it
+  calls `sub_08008DD8`, not marked as a function), so it stays original.
+- Not ported: the DSi's count of running waves for subtype 9 (when the battle music stops).
+- PC, 4 players, random input, 30,000 frames: stages 123-139 run. 140 stops at frame 16525 (player entity, state 3,1,
+  null handler); cause not looked into. Sounds not listened to; not run on the Switch.
+
+## Step 110: DSi stages use their own tile type tables (2026-12-04)
+
+- Stage 140 crashed as it started: Links on the start pads fell. Compared the layer buffers of the DSi game (read from
+  melonDS's process memory; its GDB stub drops large reads) with the port's: maps, types and metatiles identical,
+  collision different.
+- The Anniversary Edition's per-type tables are `zeldat.bin` entry 639 (collision, 6773 bytes; agrees with the running
+  game on all 596 types checked, the GBA's `gUnknown_0814AB24` on 542) and entry 638 (u16, replaces
+  `gUnknown_08147900 + 0x1C`; 3827 of 6404 entries equal the GBA's). `dsi_level.h` now loads both. 140 runs.
+- PC, 4 players, random input: 17 of 18 run 30,000 frames. 128 now stops after about 500 to 1,600 frames of play, in the
+  floor-behaviour path (`port()` calling into game code, then `sub_0804C8A8`; null code address). Not diagnosed; the
+  same path may be reachable in GBA stages. `dsi_zelmap.py --png` draws stage 140 with stripes (the tool's gap).
+
+## Step 111: DSi stage 128 and a stack bug in the original game (2026-12-04)
+
+- Symptom: stage 128 stopped with `no code at 00000000`, just after `RAM code at 030010d0 skipped` (030010d0 is an
+  entity slot, so something had jumped into data).
+- Method: gdb with a hardware watchpoint on `sFrame`, then a logging breakpoint on `gstate_run` from the failing frame
+  (a conditional breakpoint on `gstate_run` for the whole run is too slow). A dump of the entity list through `tr_ptr`.
+- Cause: `sub_080024AC` pushes `r0, r1`, then `r0`, and calls `sub_080123E8` for a slot for its effect object. With no
+  free slot it pops one word and branches to `sub_08002530`, leaving two. The handler's final `pop {pc}` then jumps to
+  the Link. This is in the GBA game's code.
+- Fix (`portrom.py`): that `beq` goes to the `pop {r0, r1}` just before its old target (byte at 0x24DA, 29 -> 28).
+  The Link's y, moved by 3 before the call, is still not moved back on that path.
+- All 116 slots were taken: 38 of them by this effect, and the stage already used 67-81 before the first one. Not
+  diagnosed: whether the effects should have been freed sooner. While the list is full, other new objects don't appear.
+- State: stages 123-140 each run 30,000 frames on the PC (4 players, `--mash 3`); 128 also with seeds 1, 7, 11; the
+  normal game runs; `make compare` OK. Not tested on the Switch. The PS2 build is not patched.
+
+## Step 112: choosing a DSi stage in the Switch start menu (2026-12-04)
+
+- With `fsae.app` on the card, the start menu has `L/R: DSi stage: off / 123-140`. This replaces step 107's
+  `dsi_level.txt`. The stage is loaded when the menu closes; as before it takes the place of every ordinary stage and
+  the room before the first, so the game's own menus still come first.
+- State: builds; the menu has not been seen on the Switch.
+
+## Step 113: where the Realm of Memories looks come from (2026-12-04)
+
+- Method: matched sizes of `zeldat.bin` entries to find three parallel sheet sets, found the table naming them in the
+  ARM9 binary, then the code reading it and the byte choosing the row. Details in `DSi Levels and Resolution.md`.
+- First melonDS run showed the normal Link everywhere: the test loads stages inside Talus Cave, whose area number is
+  below 5. With that check removed in memory, stages 124 and 125 showed their looks.
+- State: investigation only; the port still draws the GBA's Link.
+
+## Step 114: Realm of Memories looks in the port (2026-12-04)
+
+- Sheets: the DSi's `zeldat.bin` 147 equals the GBA's data at `gUnknown_0844DD74 + 0x4960` tile for tile, and the
+  three frame tables are identical. `dsi_level.h` copies the themed sheets over the GBA's at load.
+- Colours: the DSi swaps `zeldat.bin` palette entries by theme (remap table at 0x020CFA18) while loading sprite palette
+  group 2 (entries 1, 2, 0). The port appends the themed entries to the stage's palette list.
+- Theme by tileset: 7 and 9 NES, 8 Link's Awakening, others normal.
+- Not done: the themed item and HUD graphics (remap table at 0x020CF904: entries 180, 184, 645). The sheets stay
+  themed for the whole session once such a stage is chosen. Players 5-8's colours not checked.
+- State: stages 123-140 and the normal game run on the PC; 124 and 125 looked at in screenshots; `make compare` OK.
+  Not tested on the Switch.
+
+## Step 115: the DSi edition's controls on Switch (2026-12-04)
+
+- User's layout: A interact/lift, B sword, Y item, X whistle (not in the port), + pause, − map overlay, L/R swap
+  Links (single player, not in the port).
+- GBA side: R lifts (step 103); holding L opens the map overlay (PC host, `--inputs0` with L on DSi stage 123,
+  screenshot); Select toggles a per-player flag that hides the arrows to other players (read from the code, not seen
+  on screen). GBA A as "use item" is inferred, not tested.
+- `tools/switch/nx.h` `keys()`/`pad_keys()`: the new layout applies in a stage only (`sShared`) and not while paused
+  (`gUnknown_03000E20.unk11`, 0x03000E31, non-zero), so menus keep A = confirm. Select moved to a left stick click, the
+  sound-mix toggle from X to a right stick click. Sideways Joy-Con: by position (right interact, bottom sword, left
+  item), stick click = map.
+- State: built; the mapping is Switch-only code and has not run on the console.

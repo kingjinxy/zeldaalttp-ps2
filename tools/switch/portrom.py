@@ -17,8 +17,9 @@ from moved import moved  # noqa: E402
 CHANGED = {  # file: (where its compiled copy goes, extra defines, the functions taken from it)
     "fs_game": (0x08710000, [], ["sub_080383F0", "sub_08039D64", "sub_08052A88", "sub_08052B88", "sub_08052C0C",
                                  "sub_08055A08", "sub_0805BF9C", "sub_08037750", "sub_0803DD94",
-                                 "sub_0803781C", "sub_0803E114"]),
-    "file_select": (0x08780000, ["-DNONMATCHING"], ["sub_08012824", "sub_0802D9A8", "sub_0802DB24", "sub_0802DC2C"]),
+                                 "sub_0803781C", "sub_0803E114", "DoObjectEntity"]),
+    "file_select": (0x08780000, ["-DNONMATCHING"], ["sub_08012824", "sub_0802D9A8", "sub_0802DB24", "sub_0802DC2C",
+                                                  "sub_08026B80", "sub_08026C50"]),
 }
 HOOKS = {"ps2_as_player": 0x087E0000, "ps2_as_player_end": 0x087E0010, "ps2_port_keys": 0x087E0030}  # the host's (boot.c)
 TABLES = 0x087F0000  # gPlayerRecordPtrs, gPlayerLinkPtrs, gPlayerBlockPtrs, 8 words each (as src/ps2/players.c)
@@ -65,6 +66,10 @@ overrides, veneers = [], []
 # sub_080078EC (the Link that R would lift) tries players 3..0: `movs r3, #3` becomes #7 (the record table has 8)
 assert rom[0x78EC:0x78EE] == b"\x03\x23"
 rom[0x78EC] = 7
+# the game's own bug (sub_080024AC): with no free entity slot for its effect, it leaves r0 and r1 pushed, and the later
+# `pop {pc}` jumps to the Link. Send that `beq` to the `pop {r0, r1}` before its target.
+assert rom[0x24DA:0x24DC] == b"\x29\xd0"
+rom[0x24DA] = 0x28
 assert rom[0x427334:0x427338] == open("baserom.gba", "rb").read()[0x427334:0x427338]  # the "choose a game" mode handler
 rom[0x427334:0x427338] = (0x087E0020 | 1).to_bytes(4, "little")  # FS only (src/fs_only.c): the host starts Four Swords
 for name, (at, defines, funcs) in CHANGED.items():

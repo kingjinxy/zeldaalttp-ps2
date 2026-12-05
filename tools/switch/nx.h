@@ -1,10 +1,13 @@
 // The Switch's side of boot.c (devkitA64 + libnx; included by boot.c): the controller screen for the players (2-8; shared
 // world, as the PS2 build: player 1 works the menus, each player has a view in a stage), controllers, saves and a log
 // under sdmc:/switch/fourswords/. The ROM image there is portrom.py's port.gba, the user's own.
-// Controller n is player n. For one person: holding ZR makes controller 1 drive player 2 instead, and holding ZL makes
-// it drive every player at once (obstacles that need two Links). Quit with the HOME button.
+// Controller n is player n. With only one controller connected: holding ZR makes it drive player 2 instead, and
+// holding ZL makes it drive every player at once
+// (obstacles that need two Links). Quit with the HOME button.
 #include <sys/stat.h>
 #include <unistd.h>
+
+#include "scale.h"
 
 #pragma push_macro("eeprom")  // boot.c's shorthand for the running player's; here it's each player's member
 #undef eeprom
@@ -13,6 +16,7 @@
 static Thread sThreads[8];
 static Semaphore sGo[8], sDone;
 static Framebuffer sFb;
+static int sScreenH;
 static PadState sPads[8];
 static color_t sShown[8][256 * 160];  // each player's picture (in a stage one renderer draws them all in turn)
 
@@ -172,54 +176,103 @@ static void audio_frame(void)
 }
 
 // ---- controllers and screen ----
-static u16 keys(u64 b)
+// Menus (and the pause menu) take the GBA's own buttons: X and Y are also A and B, ZL and ZR also L and R.
+// In a stage the DSi edition's layout: A interacts and lifts (GBA R), B the sword, Y the item (GBA A), - the map (GBA L,
+// held). X is the DSi's whistle and L/R its Link swap, neither in the game yet. A left stick click is GBA Select (hides or
+// shows the arrows to other players).
+static u16 keys(u64 b, int stage)
 {
-    return (b & HidNpadButton_A ? 1 : 0) | (b & HidNpadButton_B ? 2 : 0) | (b & HidNpadButton_Minus ? 4 : 0) |
-           (b & HidNpadButton_Plus ? 8 : 0) | (b & HidNpadButton_AnyRight ? 16 : 0) | (b & HidNpadButton_AnyLeft ? 32 : 0) |
-           (b & HidNpadButton_AnyUp ? 64 : 0) | (b & HidNpadButton_AnyDown ? 128 : 0) | (b & HidNpadButton_R ? 256 : 0) |
-           (b & HidNpadButton_L ? 512 : 0);
+    u16 k = (b & HidNpadButton_Plus ? 8 : 0) | (b & HidNpadButton_AnyRight ? 16 : 0) |
+            (b & HidNpadButton_AnyLeft ? 32 : 0) | (b & HidNpadButton_AnyUp ? 64 : 0) |
+            (b & HidNpadButton_AnyDown ? 128 : 0);
+    if (stage)
+        return k | (b & HidNpadButton_A ? 256 : 0) | (b & HidNpadButton_B ? 2 : 0) | (b & HidNpadButton_Y ? 1 : 0) |
+               (b & HidNpadButton_Minus ? 512 : 0) | (b & HidNpadButton_StickL ? 4 : 0);
+    return k | (b & (HidNpadButton_A | HidNpadButton_X) ? 1 : 0) | (b & (HidNpadButton_B | HidNpadButton_Y) ? 2 : 0) |
+           (b & HidNpadButton_Minus ? 4 : 0) | (b & (HidNpadButton_R | HidNpadButton_ZR) ? 256 : 0) |
+           (b & (HidNpadButton_L | HidNpadButton_ZL) ? 512 : 0);
 }
 
-static void put(u32 *out, u32 stride, int i, int atX, int atY, int w, int h)  // player i's picture scaled to w x h
+// A single Joy-Con is held sideways, SL and SR on top; the system reports its buttons as if upright.
+static int single(const PadState *p)
 {
-    u16 from_x[1280];
-    int x, y;
-    for (x = 0; x < w; x++)
-        from_x[x] = x * 240 / w;
-    for (y = 0; y < h; y++) {
-        const color_t *from = sFront[i] + y * 160 / h * 256;
-        u32 *to = out + (atY + y) * stride + atX;
-        for (x = 0; x < w; x++)
-            to[x] = from[from_x[x]] | 0xFF000000u;
-    }
+    u32 style = padGetStyleSet(p);
+    return style & HidNpadStyleTag_NpadJoyLeft ? 1 : style & HidNpadStyleTag_NpadJoyRight ? 2 : 0;
+}
+
+static u16 pad_keys(const PadState *p, u64 b, int stage)
+{
+    // per Joy-Con: A (right, top), B (bottom, left), Select (stick click), Start, then the stick as held: right,
+    // left, up, down; R, L
+    static const u64 map[2][10] = {
+        { HidNpadButton_Down | HidNpadButton_Right, HidNpadButton_Left | HidNpadButton_Up, HidNpadButton_StickL,
+          HidNpadButton_Minus, HidNpadButton_StickLDown, HidNpadButton_StickLUp, HidNpadButton_StickLRight,
+          HidNpadButton_StickLLeft, HidNpadButton_LeftSR, HidNpadButton_LeftSL },
+        { HidNpadButton_X | HidNpadButton_Y, HidNpadButton_A | HidNpadButton_B, HidNpadButton_StickR,
+          HidNpadButton_Plus, HidNpadButton_StickRUp, HidNpadButton_StickRDown, HidNpadButton_StickRLeft,
+          HidNpadButton_StickRRight, HidNpadButton_RightSR, HidNpadButton_RightSL },
+    };
+    // GBA key bits in the same order
+    static const u16 bit[10] = { 1, 2, 4, 8, 16, 32, 64, 128, 256, 512 };
+    // in a stage, by position: right interacts (GBA R), bottom the sword, left the item (GBA A), top nothing (whistle)
+    static const u64 face[2][3] = {
+        { HidNpadButton_Down, HidNpadButton_Left, HidNpadButton_Up },
+        { HidNpadButton_X, HidNpadButton_A, HidNpadButton_B },
+    };
+    int side = single(p), i;
+    u16 k = 0;
+    if (!side)
+        return keys(b, stage);
+    for (i = stage ? 3 : 0; i < (stage ? 8 : 10); i++)
+        if (b & map[side - 1][i])
+            k |= bit[i];
+    if (stage)  // the stick click is the map (GBA L)
+        k |= (b & face[side - 1][0] ? 256 : 0) | (b & face[side - 1][1] ? 2 : 0) | (b & face[side - 1][2] ? 1 : 0) |
+             (b & map[side - 1][2] ? 512 : 0);
+    return k;
+}
+
+// The screen's size: 720p in handheld or on a 720p TV, else 1080p (a 480p TV gets the system's downscale of it).
+static int screen_height(void)
+{
+    s32 w = 0, h = 0;
+    return R_SUCCEEDED(appletGetDefaultDisplayResolution(&w, &h)) && h == 720 ? 720 : 1080;
+}
+
+static void screen_open(int h)
+{
+    sScreenH = h;
+    if (R_FAILED(framebufferCreate(&sFb, nwindowGetDefault(), h * 16 / 9, h, PIXEL_FORMAT_RGBA_8888, 2)) ||
+        R_FAILED(framebufferMakeLinear(&sFb)))
+        fprintf(stderr, "can't open a %dp screen\n", h), exit(1);
+    fprintf(stderr, "screen: %dp\n", h);
 }
 
 static void present(void *arg)
 {
-    int last = -1, i;
+    int last = -1, i, count = 0;
     (void)arg;
     for (;;) {
         u32 stride, *out;
         u64 t;
         semaphoreWait(&sPresent);
+        if (++count % 15 == 0 && screen_height() != sScreenH) {  // docked or undocked
+            framebufferClose(&sFb);
+            screen_open(screen_height());
+            last = -1;
+        }
         out = framebufferBegin(&sFb, &stride);  // waits for the display: 60 frames a second at most
         t = armGetSystemTick();
         stride /= 4;
-        if (sFrontShared != last)  // the linear buffer keeps its contents: cleared when the layout changes
-            memset(out, 0, stride * 4 * 720), last = sFrontShared;
-        if (!sFrontShared)  // outside a stage only player 1's game runs
-            put(out, stride, 0, 160, 40, 960, 640);
-        else if (sPlayers == 2)
-            for (i = 0; i < 2; i++)
-                put(out, stride, i, 80 + i * 640, 200, 480, 320);
-        else if (sPlayers <= 4)  // 2x2
-            for (i = 0; i < sPlayers; i++)
-                put(out, stride, i, 80 + i % 2 * 640, 20 + i / 2 * 360, 480, 320);
-        else  // 3x3 around an empty centre, 1.5x
-            for (i = 0; i < sPlayers; i++) {
-                int c = i < 4 ? i : i + 1;
-                put(out, stride, i, 33 + c % 3 * 427, c / 3 * 240, 360, 240);
-            }
+        // the linear buffer keeps its contents: cleared when the layout changes
+        if (sFrontShared != last)
+            memset(out, 0, stride * 4 * sScreenH), last = sFrontShared;
+        // outside a stage only player 1's game runs
+        for (i = 0; i < (sFrontShared ? sPlayers : 1); i++) {
+            int x, y, w, h;
+            place(sFrontShared ? sPlayers : 1, i, sScreenH * 16 / 9, sScreenH, &x, &y, &w, &h);
+            scale(out + y * stride + x, stride, w, h, (const u32 *)sFront[i], 256);
+        }
         framebufferEnd(&sFb);
         sPresentTime += (double)(armGetSystemTick() - t) / armGetSystemTickFreq();
         semaphoreSignal(&sFree);
@@ -231,8 +284,8 @@ static void nx_frame(void)  // after each frame: the screens, then the keys for 
     static u64 tick, last;
     static double game0, draw0, out0, worst;
     static int late, under0, drop0;
-    int i;
-    u64 b0;
+    int i, stage;
+    u64 b0, over;
     if (!appletMainLoop()) {
         saves(0);
         semaphoreWait(&sFree);
@@ -252,18 +305,26 @@ static void nx_frame(void)  // after each frame: the screens, then the keys for 
         last = t;
     }
     audio_frame();
-    for (i = 0; i < sPlayers; i++)
+    for (i = 0; i < 8; i++)  // all 8: any other connected controller turns the overrides off
         padUpdate(&sPads[i]);
     b0 = padGetButtons(&sPads[0]);
-    if (padGetButtonsDown(&sPads[0]) & HidNpadButton_X) {  // compare the mixes while playing
+    if (!single(&sPads[0]) && padGetButtonsDown(&sPads[0]) & HidNpadButton_StickR) {  // compare the mixes while playing
         next_sound();
         fprintf(stderr, "frame %u: sound %s\n", sFrame, sound_name());
     }
-    // ZL: controller 1 drives all; ZR alone: player 2 only
-    sGba[0].held = (b0 & (HidNpadButton_ZL | HidNpadButton_ZR)) == HidNpadButton_ZR ? 0 : keys(b0);
+    // with only one controller connected: ZL makes it drive all, ZR alone player 2 only
+    for (i = 1; i < 8 && !padIsConnected(&sPads[i]); i++)
+        ;
+    over = i == 8 && !single(&sPads[0]) ? b0 & (HidNpadButton_ZL | HidNpadButton_ZR) : 0;
+    // gUnknown_03000E20.unk11 is non-zero while the pause menu is open
+    stage = sShared && !R8(0x03000E31);
+    // ZL and ZR also stay L and R (in menus) on controller 1's own player (player 1, even while ZR sends the rest to player
+    // 2); the players it drives don't get the L or R of the trigger held to drive them
+    sGba[0].held = pad_keys(&sPads[0], over == HidNpadButton_ZR ? b0 & HidNpadButton_ZR : b0, stage);
+    b0 &= ~(u64)(HidNpadButton_ZL | HidNpadButton_ZR);
     for (i = 1; i < sPlayers; i++)
-        sGba[i].held = keys(padGetButtons(&sPads[i])) |
-                       (b0 & HidNpadButton_ZL || (i == 1 && b0 & HidNpadButton_ZR) ? keys(b0) : 0);
+        sGba[i].held = pad_keys(&sPads[i], padGetButtons(&sPads[i]), stage) |
+                       (over & HidNpadButton_ZL || (i == 1 && over & HidNpadButton_ZR) ? keys(b0, stage) : 0);
     saves(0);
     if (sFrame % 600 == 599) {  // the frame cost, without the wait for the display
         double drawn = sRenderTime, shown = sPresentTime;
@@ -302,6 +363,8 @@ static int choose_controllers(void)
 
 // shortcut: a text screen in front of it, for the sound choice and for testing with a set count (handheld too, which
 // the controller screen doesn't allow for several players)
+static int sStage;  // test option: a DSi stage to play (dsi_level.h), 0: the game's own
+
 static int menu(void)  // the player count, 0: quit
 {
     PadState pad;
@@ -315,25 +378,33 @@ static int menu(void)  // the player count, 0: quit
         down = padGetButtonsDown(&pad);
         if (down & HidNpadButton_X)
             next_sound();
+        if (sHaveDsi && down & (HidNpadButton_R | HidNpadButton_ZR))
+            sStage = !sStage ? 123 : sStage == 140 ? 0 : sStage + 1;
+        if (sHaveDsi && down & (HidNpadButton_L | HidNpadButton_ZL))
+            sStage = !sStage ? 140 : sStage == 123 ? 0 : sStage - 1;
         if (down & (HidNpadButton_AnyUp | HidNpadButton_AnyRight))
             n = n == 8 ? 2 : n + 1;
         if (down & (HidNpadButton_AnyDown | HidNpadButton_AnyLeft))
             n = n == 2 ? 8 : n - 1;
         if (down & HidNpadButton_Y)
             chosen = n;
-        if (down & (HidNpadButton_A | HidNpadButton_Plus)) {
+        if (down & (HidNpadButton_A | HidNpadButton_Plus | HidNpadButton_Minus)) {
             consoleExit(NULL);
             if (!(chosen = choose_controllers()))
                 note = "The controller screen was closed or failed (see log.txt).";
             consoleInit(NULL);
         }
+        char stage[16] = "off";
+        if (sStage)
+            snprintf(stage, sizeof stage, "%d", sStage);
         printf("\x1b[2J\x1b[3;3HFour Swords port"
                "\x1b[6;3HA: choose controllers and start"
-               "\x1b[8;3HX: sound: %s (also while playing)"
+               "\x1b[8;3HX: sound: %s (in a game: click the right stick)"
                "\x1b[11;3HTesting: D-pad sets players < %d >, Y starts with them."
-               "\x1b[12;3HOne controller: hold ZR to drive player 2, ZL to drive everyone."
-               "\x1b[14;3H%s",
-               sound_name(), n, note);
+               "\x1b[12;3HOnly one controller connected: hold ZR to drive player 2, ZL to drive everyone."
+               "\x1b[14;3H%s%s"
+               "\x1b[16;3H%s",
+               sound_name(), n, sHaveDsi ? "L/R: DSi stage: " : "", sHaveDsi ? stage : "", note);
         consoleUpdate(NULL);
     }
     consoleExit(NULL);
@@ -365,16 +436,20 @@ static int nx_start(void)  // the folder, log, ROM, screen and controllers; 0: n
     {
         int i;
         padConfigureInput(8, HidNpadStyleSet_NpadStandard);
+        hidSetNpadJoyHoldType(HidNpadJoyHoldType_Horizontal);  // single Joy-Cons join with SL + SR
         if (!(sPlayers = menu()))
             return 0;
         sOneWorld = 1;
         fprintf(stderr, "%d players\n", sPlayers);
+        if (sStage && !lv_load(DIR_ "fsae.app", sStage)) {
+            message("Can't load that DSi stage from\n  " DIR_ "fsae.app");
+            return 0;
+        }
         padInitialize(&sPads[0], HidNpadIdType_No1, HidNpadIdType_Handheld);
         for (i = 1; i < 8; i++)
             padInitialize(&sPads[i], (HidNpadIdType)(HidNpadIdType_No1 + i));
     }
-    framebufferCreate(&sFb, nwindowGetDefault(), 1280, 720, PIXEL_FORMAT_RGBA_8888, 2);
-    framebufferMakeLinear(&sFb);
+    screen_open(screen_height());
     audio_start();
     semaphoreInit(&sDone, 0);
     semaphoreInit(&sPresent, 0);

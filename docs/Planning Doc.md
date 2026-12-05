@@ -312,6 +312,16 @@ and stale tiles, because the game streams only a 256x192 window of the room. Wha
       those is still to find
 - [x] The GS renderer with `WIDE_VIEW` (Step 40)
 
+## DSi levels (FSAE user priority 1; surveyed 2026-12-04, walkthrough Step 107)
+Details and order in `DSi Levels and Resolution.md`.
+- [x] Map, tileset and palette formats; all 18 stages render
+- [x] Survey of their objects: no sub-rooms or room code; 7 object kinds not in GBA room lists
+- [x] Load a stage in the port from the user's `fsae.app` (PC host: 127, 130, 135, 136, 138 run; Step 108)
+- [ ] Try it on the Switch
+- [ ] Shared object kinds behave (stages 127, 136, 138); tileset animations
+- [x] The new object kinds (Step 109); stage 140 still stops
+- [ ] Stage order, menu, bosses, music, save data
+
 ## Medium priority: more than 4 players
 Requested by the user (2026-11-16). After Phase 4 works with 4 players.
 - [x] Find every 4-player limit (survey 2026-11-24, walkthrough Step 51):

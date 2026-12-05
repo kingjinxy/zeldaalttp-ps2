@@ -6701,13 +6701,29 @@ void sub_0804C088(struct Entity *this)
 }
 
 
+// The Anniversary Edition's object subtypes 111-115 run older ones' code and data (111-113 the enemy wave, 9; 115 is 22)
+#ifdef PLATFORM_SWITCH
+#define OBJECT_SUBTYPE(s) ((s) < 111 ? (s) : (s) == 115 ? 22 : 9)
+#else
+#define OBJECT_SUBTYPE(s) (s)
+#endif
+
 void DoObjectEntity(struct Entity *this)
 {
-    if (this->unk14 == 0)
+    if (this->unk14 == 0) {
+#ifdef PLATFORM_SWITCH
+        u8 s = this->subtype;  // its properties are the older subtype's too (the same rows in the DSi's table)
+
+        this->subtype = OBJECT_SUBTYPE(s);
         sub_0804C200(this);
+        this->subtype = s;
+#else
+        sub_0804C200(this);
+#endif
+    }
     if (this->unk3D != 0)
         this->unk3D++;
-    gUnknown_0813F998[this->subtype](this);
+    gUnknown_0813F998[OBJECT_SUBTYPE(this->subtype)](this);
     sub_08003688(this);
     this->unk41 &= 0x7F;
 }

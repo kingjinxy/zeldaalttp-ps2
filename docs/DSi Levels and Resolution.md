@@ -46,8 +46,30 @@ found is in `Running Walkthrough.md`, Step 23.
   - 12 pairs new graphics with tileset 2's metatiles;
   - 6-10 are new.
 
-  `tools/dsi_zelmap.py --png DIR` renders all 18. Their object layers and sub-room pools are still to be read;
-  they use the GBA formats.
+  `tools/dsi_zelmap.py --png DIR` renders all 18.
+
+## What the new stages need (surveyed 2026-12-04)
+
+- **No sub-rooms:** all 18 have 0 slots. **No per-room code:** layer table entries 6 and 7 are empty.
+- **The layer table is longer than 8 words:** objects take further lists from it by index. The survey below read only
+  lists 0 and 1.
+- **Running in the port** (`tools/switch/dsi_level.h`, walkthrough Step 108): 127, 130, 135, 136, 138.
+- **Objects:** 45 of their 52 (type, subtype) kinds also appear in GBA room lists. New to the lists: (3,0), (3,7),
+  (3,25), (6,111), (6,112), (6,113), (6,115). Type 6 above 107 is past the GBA's handler table, so it's new code.
+- **No new kinds at all:** stages 127, 136 and 138.
+
+## Plan to get them playing
+
+1. **Load one stage** (127) in the PC host, then the Switch: read the user's own `fsae.app` at run time; give the
+   descriptor, layer table and object lists an address range the game can read (relocating their DSi pointers); have
+   the map loader (`sub_0801484C`) take DSi records (zelmap entries, DSi BG character addresses, zeldat palettes).
+   Forced by a test option, no menu.
+2. **Check the shared kinds** on 127, 136 and 138: parameters, enemies, switches, exits.
+3. **Tileset animations** (DSi table 0x020D712C).
+4. **The new kinds:** find their DSi ARM9 handlers, work out what each does, write our own C. Check the three type 3
+   kinds against the GBA handlers first.
+5. **Progression:** how the DSi chooses and orders these stages, its menu entry, bosses, music, completion and save
+   data. Not yet read from the DSi code.
 
 ## Resolution
 
@@ -72,3 +94,33 @@ found is in `Running Walkthrough.md`, Step 23.
     have widened these, so its code shows where.
 - **Not yet checked:** boss rooms, transitions, and any mode that sets a smaller camera area than the full
   map. These are the places a wider view is most likely to show something unintended.
+
+## The new object kinds, as seen (2026-12-04)
+
+- (3,0), (3,7), (3,25): drawn correctly by the GBA code (the user confirmed the looks); behaviour not compared.
+- (6,115): a moving platform over a pit (stages 129 and 133), watched in the DSi game under melonDS.
+- (6,111), (6,112), (6,113): their records name further lists by index and the lists hold object records, so probably
+  controllers with no graphic that spawn or remove groups of objects. Inference, not checked.
+
+Method for watching the DSi game: melonDS 1.1 with its ARM9 GDB stub; at stage select, point the stage pool entries
+(pointer table 0x02103D84, counts 28, 29, 27, 30; the opening room's entry 0x02103EAC) at a new stage's descriptor and
+move its start points. Discard melonDS's output: the stub can repeat a message without end and fill the disk. Save
+states left it stuck.
+
+## Realm of Memories: Link's look
+
+- **Graphics sets** (table at 0x021184E0, four `zeldat.bin` entries per row): normal {147, 148, 149, 165}, NES
+  {640, 641, 642, 165}, Link's Awakening {648, 649, 650, 165}. Entries 147-149, 640-642 and 648-650 have the same
+  sizes (101920, 77664, 67680 bytes), and the frame tables (0x0211851C) don't depend on the theme.
+- **Theme:** byte 0x0212C836, set at 0x020498E0 from the stage's tileset, and only when the area number (byte
+  0x0212C7A9) is 5 or more. The row offset is `byte[0x02118510 + theme]` = 0, 0x10, 0x20, 0, 0x10.
+
+  | Stages | Tilesets | Look |
+  |---|---|---|
+  | 124, 127, 130 | 8 | Link's Awakening |
+  | 125, 128, 131 | 9, 7 | NES |
+  | 123, 126, 129 | 6, 10 | normal |
+
+- **Seen in melonDS** (check at 0x020498F4 removed): 124 and 125 show their looks, 123 the normal one.
+- **In the port** (walkthrough Step 114): sheets and sprite palettes. Palette remap table 0x020CFA18, graphics remap
+  table 0x020CF904 (not ported).
