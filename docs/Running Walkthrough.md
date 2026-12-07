@@ -2520,3 +2520,16 @@ kinds.
 - State: PC, 4 players, 40,000 frames: stages 127 and 136 run. No chest was opened in the test (random input), so the fix
   isn't confirmed. Other hard-coded numbers in the GBA code (metatile types such as 270, metatile ids such as 0x107) may
   differ in the DSi too: the alignment shows many shifts in the type tables above type 270. Not run on the Switch.
+
+## Step 125: DSi input recordings for the host (2026-12-07)
+
+- User: record a replay in melonDS and replay it with the recomp; inputs only for now, state matching probably later.
+- Upstream melonDS (1.1) has no movie recording or scripting. BizHawk 2.11.1 has a melonDS-based NDS core with a DSi mode,
+  `.bk2` movies and Lua (read from its GitHub tree; not run here). A DSi movie is recorded there.
+- `tools/dsi_inputs.py MOVIE.bk2 OUT.inputs [--stage-from N] [--offset N] [--first N]` writes the host's `--inputs0` format.
+  Mapping as in step 115 (stage: A -> GBA R, B -> B, Y -> A, Select -> L, Start; menus: A -> A, B -> B, L/R as they are); X and
+  the L/R Link swap are dropped. It also reads a plain "FRAME BUTTONS" text file.
+- Checked with a hand-made `.bk2` and a text file (the mapping and the offset come out as intended). Not checked on a real
+  BizHawk movie: the `LogKey` layout is read generically and printed to stderr, to compare with the movie.
+- Known limit: no timing correction (DSi 59.83 Hz, its own loads and random numbers against the host's path into a stage), so a
+  replay holds in step only near its anchor frame (`--offset`). State comparison would need DSi memory dumps per frame.
