@@ -7,7 +7,7 @@ addr() { arm-none-eabi-nm "$R/zeldaalttp.elf" | awk -v n="$1" '$3==n{print "0x"$
 {
     for f in rom2_read_keys sub_0800C54C sub_08036864 sub_080368A0 sub_0800D788 sub_0802C940 sub_0800B524 sub_08015D9C \
              sub_08008ED8 sub_0802CD3C sub_08000BAC sub_08037574 sub_0802D988 sub_08037554 sub_0803781C DoObjectEntity \
-             sub_08052A88 CreateObject sub_08012824 sub_08003688; do
+             sub_08052A88 CreateObject sub_08012824 sub_08003688 sub_08003704 sub_0800D1C0; do
         echo "#define F_$f $(addr $f)"
     done
     echo "static void set_handlers(void)"

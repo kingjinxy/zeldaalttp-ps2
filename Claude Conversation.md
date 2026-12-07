@@ -34780,3 +34780,558 @@ Yes
 
 - tool `Bash`: Check, archive, commit and push the build change
 
+## Claude
+
+I committed and pushed the build change as `da5e500` on `ps2-port`. `make compare` reported `zeldaalttp.gba: OK`, and the branch matches the remote with nothing left uncommitted.
+
+## User
+
+<command-name>/clear</command-name>
+            <command-message>clear</command-message>
+            <command-args></command-args>
+
+## User
+
+Is the stage select background graphic different between GBA and DSi?
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; grep -rniE "stage.?select" docs/*.md src/port tools include 2>/dev/null | grep -v Conversation | head -60; ls reference/
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; cat "docs/DSi Levels and Resolution.md"; ls -R reference/dsi/extract | head -150; grep -rniE "select" tools/switch src/p
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; grep -niE "stage[ -]select|world map|zeldat|bg graphic" "docs/Running Walkthrough.md" "docs/Planning Doc.md" | head -60;
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; head -80 src/game_select.c; wc -l src/game_select.c; sed -n 55,200p tools/dsi_zelmap.py; ls docs; grep -niE "level selec
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; sed -n 70,200p src/game_select.c; sed -n 90,150p src/rom2.c; grep -n "GfxGroup" -A8 include/*.h | head -30; sed -n 1,80p
+
+## Claude
+
+Checking which graphics the GBA screen loads (gfx group 28, which I think is the stage select), then looking for the same bytes in the DSi files.
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; cat > /tmp/claude-1000/s/422438658205/scratchpad/cmp.py <<'E' import sys,struct sys.path.insert(0,'tools') import fs_roo
+
+## Claude
+
+The GBA tiles don't appear in the DSi files byte for byte. Next I'm checking whether the DSi stores this art in another format.
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; cat > /tmp/claude-1000/s/422438658205/scratchpad/ls.py <<'E' import struct,sys sys.path.insert(0,'tools'); import dsi_ze
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/s/422438658205/scratchpad; sed -i 's/^    print(f,len(b))/    if f in (7,8): blobs[f"file{f}[lz]"]=D.
+
+## Claude
+
+The DSi's menu screens are in `subtask.cmp` in the DS's own graphics format, so I'm rendering both versions to compare them by eye.
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/s/422438658205/scratchpad; sed -n 80,150p tools/fs_rooms.py; cat > $S/r.py <<'E' import sys,struct,re
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/s/422438658205/scratchpad; cat > $S/r2.py <<'E' import sys,struct,re sys.path.insert(0,'tools') impor
+
+- tool `Read`: /tmp/claude-1000/s/422438658205/scratchpad/gba_layers.png
+
+- tool `Read`: /tmp/claude-1000/s/422438658205/scratchpad/dsi_sub.png
+
+## Claude
+
+The GBA screen has scrolling mountains and sea behind framed windows. The DSi title and menu art I've rendered doesn't include it, so I'm searching the other archives.
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2; S=/tmp/claude-1000/s/422438658205/scratchpad; cat > $S/f.py <<'E' import sys,struct sys.path.insert(0,'tools'); import d
+
+## Claude
+
+I couldn't settle it: **the GBA graphics aren't in the DSi ROM byte for byte, but I haven't seen the DSi stage select itself**, so I can't say whether it looks different.
+
+**GBA:** I took gfx group 28 to be the stage select, going by what it draws; I didn't confirm that by running the game. It has mountains, grassland and sea scrolling in parallax, with two framed windows in front. My quick render has rough colours (the sky comes out flat red).
+
+**DSi:**
+- Only about 1% of the 8×8 tiles in the two 16 KB background tile sets turn up anywhere I searched in the DSi files. That covers the main data and map archives (decompressed) and the menu files.
+- The DSi menu archive (`subtask.cmp`) has a new title screen, a crystal-cavern menu background, a player lobby and a brown carved-stone panel. I found no mountains or sea among the screens I rendered. Two of those renders came out mostly blank or garbled, so this isn't a complete check.
+
+Missing bytes don't prove the picture changed. The DSi could store the same art converted (8-bit colour or reordered tiles), or in a container I didn't decode.
+
+The way to settle it is to run the DSi game in melonDS to its stage select, screenshot it and put it beside an mGBA shot of the GBA one. We've got melonDS to that screen before (see [DSi Levels and Resolution.md](docs/DSi%20Levels%20and%20Resolution.md)). I can do that, or if you already know what the DSi screen looks like, tell me and I'll find its data.
+
+The renders are here:
+- GBA layers: `/tmp/claude-1000/s/422438658205/scratchpad/gba_layers.png`
+- DSi menu screens: `/tmp/claude-1000/s/422438658205/scratchpad/dsi_sub.png`
+
+## User
+
+This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.
+
+<system-reminder>
+<tools-used-before-summary>Bash, Read</tools-used-before-summary>
+</system-reminder>
+Summary:
+1. Primary Request and Intent:
+   The user asked: "Is the stage select background graphic different between GBA and DSi?" It is a question about the GBA Four Swords stage select screen versus the DSi Four Swords Anniversary Edition (KQ9E, `reference/dsi/fsae.app`). The answer is not finished.
+
+2. Key Technical Concepts:
+   - GBA `load_gfx_group(id)` uses the `gUnknown_084297F8` table of GfxGroup records {u32 src|lang<<24|bit31 more, dest, size (<0 means LZ77)}. Data is relative to PALDATA 0x0844DD74.
+   - `load_palette_from_gfx_group(22)` takes palette groups from 0x08429750.
+   - The DSi keeps GBA formats in NDS archives:
+     - zeldat.bin (file 20) and zelmap.bin (file 24) are indexed {offset, size|bit31 LZ11} tables.
+     - Files 21-23 are language zeldat files.
+     - subtask.cmp (file 7) and the subtask_us_* files (8-10) are LZ11 containers of Nitro RGCN/RLCN/RCSN graphics.
+     - m2dres_narc.blz (4) and manpages_narc_us.blz (5) are NARCs with BLZ compression, not yet decompressed.
+   - DSi palette group table is 0x021039B8. The ARM9 loads at 0x02004000.
+   - Nitro 4bpp or 8bpp graphics were rendered with PIL.
+
+3. Files and Code Sections:
+   - /home/alex/Documents/zeldaalttp-ps2/src/game_select.c: `sub_080308F8` is the GBA screen setup, with bgcnt values dispCnt 0x1F40, BG0 0x1A40, BG1 0x1B41, BG2 0x5C46, BG3 0x5E47 and group 28 with palette 22. `sub_0803074C` scrolls the parallax layers per scanline.
+   - tools/dsi_zelmap.py: provides `nds_file`, `lz11`, `entries` and the `Dsi` class, and was reused in the scratch scripts.
+   - tools/fs_rooms.py: provides `Rom`, `Mem` and `palgroup`, reused for the GBA render.
+   - docs/DSi Levels and Resolution.md: describes the DSi's level and resolution changes (camera 128/96 and 18 new stages). It says nothing about the stage select graphic.
+   - Scratch scripts (not part of the project), all in /tmp/claude-1000/s/422438658205/scratchpad/: cmp.py, ls.py, r.py, r2.py, f.py. Images: gba_layers.png and dsi_sub.png.
+
+4. Errors and fixes:
+   - The first tile match against zeldat/zelmap found nothing. I extended it to decompress the subtask files, which turned up the RGCN graphics. There were no other errors.
+
+5. Problem Solving:
+   The GBA stage select layers were identified and rendered. No DSi counterpart has been found yet.
+   - Not byte-identical to zeldat/zelmap data.
+   - Not in the subtask menu screens.
+   - The remaining candidates are the BLZ NARCs (files 4 and 5) and DSi-specific ARM9 loaders, or a DSi screenshot, e.g. via melonDS, which the notes say was used before.
+
+6. All user messages:
+   - "Is the stage select background graphic different between GBA and DSi?" (preceded by a /clear command with no arguments)
+
+7. Pending Tasks:
+   - Answer the user's question about the stage select background.
+
+8. Current Work:
+   I was looking for the DSi's stage select background. I had just run a scan for Nitro graphics magics in all NDS files. The result: graphics exist only in files 4, 5 (NARC, BLZ) and 7-10 (subtask). zeldat and zelmap contain none.
+
+9. Optional Next Step:
+   Decompress the BLZ NARCs (files 4 and 5) and check them for a mountains, sky and sea background. If none is there, try the DSi ARM9 stage select code or a melonDS screenshot. Then answer the user and say what is confirmed (GBA layout, no byte match) and what is inference. Before answering, ask the user whether they want screenshots compared, since the render path is only a partial match.
+
+If you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at: /home/alex/.claude/projects/-home-alex-Documents-zeldaalttp-ps2/4d202c2c-6a92-4585-81df-50b7906ec59b.jsonl
+Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, do not preface with "I'll continue" or similar. Pick up the last task as if the break never happened.
+
+The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was written without seeing them, so something it says has not happened yet may already have happened in them.
+
+## User
+
+<command-name>/compact</command-name>
+            <command-message>compact</command-message>
+            <command-args></command-args>
+
+## User
+
+<local-command-stdout>Compacted </local-command-stdout>
+
+## User
+
+I have a few bugs to fix that I noticed in a 3-player session. Unfortunately I don't have a log because it was overwritten. 
+1. Objects on screens other than P1 aren't updated immediately. I'm guessing this has to do with the shared world work. 
+2. In the credits sequence, P1 controls all Links and other players can't control theirs.
+3. In the boss battle against Vaati, graphical corruption could be observed in the background and HUD elements of P2 and P3. 
+4. A crash occurred when Bow-Wow ate an enemy.
+5. Sound effects from other players are not implemented yet.
+6. DSi exclusive stages load but do not have working objects. For example, chests can't be opened.
+
+## Claude
+
+I'll start by finding where the port's multiplayer and shared-world code lives.
+
+- tool `Bash`: ls && ls tools/ps2 | head -50 && grep -n -i "shared world\|shared-world\|sharedworld" -r docs/*.md | head -30
+
+- tool `Bash`: sed -n 95,125p "docs/Planning Doc.md"; ls src | head -80; ls src/ps2 2>/dev/null | head -50; tail -60 "docs/Running Walkthrough.md" | cut -c1-220
+
+- tool `Bash`: wc -l src/ps2/*.c tools/switch/* 2>/dev/null | tail -40; ls tools; grep -n "^## Step" "docs/Running Walkthrough.md" | sed -n 60,125p
+
+- tool `Bash`: sed -n 2301,2376p "docs/Running Walkthrough.md" | cut -c1-400
+
+- tool `Bash`: grep -n -i "chest" src/*.c include/*.h docs/*.md tools/switch/*.h | head -40; cat tools/switch/dsi_level.h | sed -n 1,80p
+
+- tool `Bash`: grep -n -i "tile type\|zeldat\|entry 6[0-9][0-9]\|action" "docs/DSi Levels and Resolution.md" | cut -c1-300 | head -40; sed -n 80,248p tools/switch/dsi_level.h
+
+- tool `Bash`: grep -n "0814AB24\|08147900\|0814791C\|gUnknown_0814AB24\|gUnknown_08147900" src/*.c include/*.h asm/*.s 2>/dev/null | head -30
+
+- tool `Bash`: grep -rn "08147900\|0814791C\|gUnknown_08147900" data/*.s src/*.s asm/*.s 2>/dev/null | grep -v "^src/.*\.o" | head -20; ls data | head -30
+
+- tool `Bash`: sed -n 3930,3965p data/data.s | cut -c1-150; grep -rn "gUnknown_08147900" src/*.c include/*.h | head; grep -c . data/data.s
+
+- tool `Bash`: sed -n 1,60p tools/dsi_zelmap.py | cut -c1-160; grep -n "def \|argparse\|add_argument" tools/dsi_zelmap.py | head -40
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2/tools && python3 -I - <<'E' import sys; sys.path.insert(0,'.') import dsi_zelmap as Z d=open('../reference/dsi/fsae.app',
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2 && sed -n 1,30p tools/object_subtypes.py | cut -c1-200; grep -n -i "chest\|treasure" docs/*.md "Claude Conversation.md" |
+
+## Claude
+
+Still on #6: I'm looking for how the game opens a chest, to see what a DSi stage is missing. Next I'll run a DSi stage in the PC host.
+
+- tool `Bash`: cat tools/switch/boot.sh tools/switch/check.sh; grep -n "argv\|--[a-z-]*\"" tools/switch/boot.c | head -50
+
+- tool `Bash`: python3 tools/object_subtypes.py 2>&1 | head -130 | tr '\n' ';' | cut -c1-3500; grep -n "subtype\|chest" -i docs/Planning\ Doc.md | head
+
+- tool `Bash`: grep -n "sub_08015AC4" src/*.c asm/*.s | head; 
+
+- tool `Bash`: sed -n 1800,1900p src/file_select.c; sed -n 730,770p src/fs_game.c
+
+- tool `Bash`: python3 -I - <<'E' import struct r=open('baserom.gba','rb').read() for name,a in (('top 0x8000',0x13821E),('bottom 0x4000',0x1381BC)):     print(name)     p=a  
+
+- tool `Bash`: python3 -I - <<'E' import struct d=open('reference/dsi/fsae.app','rb').read() a9=d[0x4000:0x4000+struct.unpack_from('<I',d,0x2C)[0]] import re pat=struct.pack('
+
+- tool `Bash`: python3 -I - <<'E' import struct d=open('reference/dsi/fsae.app','rb').read() a9=d[0x4000:0x4000+struct.unpack_from('<I',d,0x2C)[0]] for a in (0x20cd724-0x30,):
+
+- tool `Bash`: python3 -I - <<'E' import struct d=open('reference/dsi/fsae.app','rb').read() a9=d[0x4000:0x4000+struct.unpack_from('<I',d,0x2C)[0]] p=0x20cd778-0x02004000 whil
+
+- tool `Bash`: python3 -I - <<'E' import struct r=open('baserom.gba','rb').read() t=0x13F998 for s in (41,53,87): print(s,hex(struct.unpack_from('<I',r,t+4*s)[0])) E grep -n "
+
+- tool `Bash`: grep -n "sub_08057048\|sub_08057 *48" src/*.c | head; grep -ln "sub_08057048" asm/*.s asm/*/*.s asm/*/*/*.inc 2>/dev/null | head
+
+- tool `Bash`: sed -n 10380,10600p src/fs_game.c
+
+- tool `Bash`: grep -n "sub_08009554" src/*.c | head -3; grep -n "(3, *0)\|type 3" docs/*.md | head
+
+- tool `Bash`: sed -n 50,125p "docs/DSi Levels and Resolution.md" | cut -c1-500
+
+- tool `Bash`: ls build | head; ls /tmp | head -30; ls reference/dsi; sed -n 941,1044p tools/switch/boot.c | cut -c1-170
+
+- tool `Bash`: ls build/switch build/switch-diag | head -30; ls -la build/switch/boot build/switch-diag/boot 2>&1 | head; cat tools/switch/build.sh; git status --short | head
+
+## Claude
+
+Building the PC host in the background so I can watch a DSi stage run. Meanwhile I'll keep reading code.
+
+- tool `Bash`: ls build/switch-diag | head -3; (make compare >/tmp/claude-1000/s/422438658205/scratchpad/mk.log 2>&1; tools/switch/build.sh build/host > /tmp/claude-1000/s/422
+
+- tool `Bash`: sed -n 1,262p tools/switch/shared.h | cut -c1-200
+
+- tool `Bash`: S=/tmp/claude-1000/s/422438658205/scratchpad; tail -3 $S/mk.log; tail -5 $S/build.log 2>/dev/null; ls build/host 2>/dev/null | head
+
+- tool `Bash`: grep -n -i "credit\|ending\|staff" src/*.c docs/*.md include/*.h | cut -c1-220 | head -30
+
+- tool `Bash`: S=/tmp/claude-1000/s/422438658205/scratchpad; for i in $(seq 1 55); do grep -q '^done' $S/build.log && break; sleep 10; done; tail -5 $S/build.log; ls build/hos
+
+- tool `Bash`: S=/tmp/claude-1000/s/422438658205/scratchpad; mkdir -p $S/o1 && timeout 300 build/host/code/boot build/host/port/port.gba 7000 --dsi-level 127:reference/dsi/fsa
+
+- tool `Bash`: S=/tmp/claude-1000/s/422438658205/scratchpad; python3 -c " from PIL import Image for n in ('04000','06000'):     Image.open('$S/o1/boot_p0_%s.ppm'%n).resize((48
+
+- tool `Read`: /tmp/claude-1000/s/422438658205/scratchpad/o1/06000.png
+
+- tool `Bash`: S=/tmp/claude-1000/s/422438658205/scratchpad; rm -f $S/o1/*; timeout 600 build/host/code/boot build/host/port/port.gba 26000 --dsi-level 127:reference/dsi/fsae.
+
+- tool `Read`: /tmp/claude-1000/s/422438658205/scratchpad/o1/boot_p0_25000.png
+
+- tool `Bash`: ls recordings | head; grep -n "dsi-level\|--mash\|--together" docs/Running\ Walkthrough.md | cut -c1-260 | head
+
+- tool `Bash`: sed -n 2174,2192p "docs/Running Walkthrough.md" | cut -c1-400; ls recordings/session1 | head; head -5 recordings/intro.inputs
+
+- tool `Bash`: S=/tmp/claude-1000/s/422438658205/scratchpad; rm -f $S/o1/*; wc -l recordings/intro.inputs; tail -3 recordings/intro.inputs; timeout 600 build/host/code/boot bu
+
+- tool `Read`: /tmp/claude-1000/s/422438658205/scratchpad/o1/boot_p0_11900.png
+
+- tool `Bash`: S=/tmp/claude-1000/s/422438658205/scratchpad; rm -f $S/o1/*; timeout 600 build/host/code/boot build/host/port/port.gba 30000 --dsi-level 127:reference/dsi/fsae.
+
+- tool `Bash`: grep -n "dsi-level 1" "Claude Conversation.md" | cut -c1-400 | head -8
+
+- tool `Bash`: grep -rhn "dsi-level" ~/.claude/projects/-home-alex-Documents-zeldaalttp-ps2/*.jsonl 2>/dev/null | grep -o '"command":"[^"]*dsi-level[^"]*"' | head -5 | cut -c1
+
+- tool `Bash`: sed -n 1998,2015p "docs/Running Walkthrough.md" | cut -c1-450
+
+- tool `Bash`: ls build/ps2 | head -20; ls recordings/session1 recordings/start_linked | head -20
+
+- tool `Bash`: S=/tmp/claude-1000/s/422438658205/scratchpad; rm -f $S/o1/*; timeout 600 build/host/code/boot build/host/port/port.gba 30000 --dsi-level 127:reference/dsi/fsae.
+
+- tool `Read`: /tmp/claude-1000/s/422438658205/scratchpad/o1/boot_p0_20000.png
+
+- tool `Bash`: python3 -I - <<'E' import struct,collections d=open('reference/dsi/fsae.app','rb').read() a9=d[0x4000:0x4000+struct.unpack_from('<I',d,0x2C)[0]] W=lambda a,n=4:
+
+- tool `Bash`: python3 -I - <<'E' import struct r=open('baserom.gba','rb').read() W=lambda a:struct.unpack_from('<I',r,a-0x08000000)[0] H=lambda a:struct.unpack_from('<H',r,a-
+
+- tool `Bash`: grep -n "room objects\|def room\|0800A148" tools/object_subtypes.py | head; sed -n 30,110p tools/object_subtypes.py | cut -c1-200
+
+- tool `Bash`: python3 -I - <<'E' import struct,collections d=open('reference/dsi/fsae.app','rb').read() a9=d[0x4000:0x4000+struct.unpack_from('<I',d,0x2C)[0]] r=open('baserom
+
+- tool `Bash`: for a in 08026754 0804DF14 0804F22C 0805002C 08026AB4 080518B0 08053610 08054A8C 08055438 0802A304 0805C344 0803472C 0803478C; do echo "== $a"; grep -n "sub_$a"
+
+- tool `Bash`: sed -n 3943,3960p src/file_select.c; sed -n 8308,8330p src/fs_game.c; sed -n 9061,9080p src/fs_game.c; sed -n 8073,8090p src/fs_game.c
+
+- tool `Bash`: sed -n 9080,9200p src/fs_game.c; grep -n "sub_08013D20" src/*.c | head -3
+
+- tool `Bash`: python3 -I - <<'E' import sys,struct,difflib sys.path.insert(0,'tools') import dsi_zelmap as Z d=open('reference/dsi/fsae.app','rb').read() z=dict(Z.entries(Z.n
+
+- tool `Bash`: grep -n "unk5004\|sub_0800932C\|sub_08015DC0" src/*.c | wc -l; grep -n "sub_0800932C" src/*.c | wc -l; grep -n "unk5004\[" src/*.c | cut -c1-170 | head -60
+
+- tool `Bash`: grep -n "sub_0802AE40" src/*.c | head -3
+
+- tool `Bash`: sed -n 5126,5215p src/file_select.c
+
+- tool `Bash`: sed -n 1462,1480p "docs/Running Walkthrough.md" | cut -c1-500; grep -n "sub_0805BF9C\|sub_08055A08" src/*.c | head
+
+- tool `Bash`: grep -n "no Link" tools/switch/boot.c; grep -n "static.* R8\|define R8\|define R16\|define R32" tools/switch/boot.c | head
+
+- tool `Bash`: sed -n 700,725p tools/switch/boot.c; grep -n "R8(" tools/switch/rt.h tools/switch/boot.c | head -3
+
+## Claude
+
+Adding a temporary entity dump to the host, to be reverted afterwards. I want to see which object kinds stage 127 has live.
+
+- tool `Bash`: cp tools/switch/boot.c /tmp/claude-1000/s/422438658205/scratchpad/boot.c.orig && python3 - <<'E' p='tools/switch/boot.c' s=open(p).read() s=s.replace("""static 
+
+- tool `Bash`: sed -n 8330,8470p src/fs_game.c
+
+- tool `Bash`: cp /tmp/claude-1000/s/422438658205/scratchpad/boot.c.orig tools/switch/boot.c && git status --short
+
+## Claude
+
+I haven't fixed any of the six yet. I spent the time on #6 (DSi stages) and have a likely cause there, but I haven't confirmed it. The tree is clean, because I reverted my temporary debug edit in `tools/switch/boot.c`.
+
+**Bug 6 (DSi objects):**
+- **Reproduced.** The PC host reaches stage 127 with four players: `boot build/host/port/port.gba 20500 --dsi-level 127:reference/dsi/fsae.app --players 4 --one-world 1 --inputs0 build/ps2/replay_p1.inputs --lag build/ps2/replay.lag --mash 3`. The objects do spawn, so the loader isn't dropping them. Enemies, flag-triggered objects (kind 12) and others are all in the entity lists. What fails is their behaviour.
+- **Likely cause.** The GBA object code has metatile and tile-type numbers written into it. Examples are `== 270` in `sub_080536F8` (`src/fs_game.c`) and `sub_08014658(0x107, …)` in `sub_080519CC`.
+- **Evidence.** The DSi renumbered its tile types heavily. Comparing its type tables with the GBA's, I count dozens of insertions and deletions among the 6,404 entries. Its tilesets are also new. A DSi stage therefore feeds GBA code numbers that mean something else.
+- **Chests.** I haven't found which object kind the chests are. The kinds I checked are bushes, a spawner and flag-triggered tile changes. The fix is probably to map each GBA constant to the DSi's. That means reading the matching DSi ARM9 handler for each affected object kind and patching the numbers at load time.
+- **Scope.** I haven't counted the sites. The mapping needs a DSi reference such as melonDS to confirm each one.
+
+**Bugs 1–5:**
+- **#2 (credits):** I couldn't find the credits code by name and haven't reproduced it. The shared world's key hook in `tools/switch/shared.h` (`gs_hook_ps2_port_keys`) gives every player's keys to the game. The credits scene probably reads only the local pad instead.
+- **#1, #3, #4, #5:** not investigated yet. #3 and #4 need a reproduction, ideally a savestate near the Vaati fight and one where Bow-Wow eats an enemy.
+
+**Questions:**
+- Which build did you play the 3-player session on: Switch, PS2 or PC? I'd test the fixes there.
+- Which should I take first? I'd suggest #2 (small and checkable) and #5 (not implemented, so no reproduction needed), then #1 and #4. #6 is the biggest job.
+
+## User
+
+The session was on Switch. Check into 2. For reference, the credits reverted to the single player screen setup, which is okay for the credits, but all players need to be able to control their Link separately.
+
+- tool `Bash`: grep -n "sOneWorld\|sShared\|sGames" tools/switch/boot.c | cut -c1-200 | head -60
+
+- tool `Bash`: sed -n 612,700p tools/switch/boot.c; sed -n 728,830p tools/switch/boot.c
+
+- tool `Bash`: grep -n "PORT_KEYS" -r include src tools --include=*.h --include=*.c --include=*.py | head; sed -n 715,731p tools/switch/boot.c; grep -n "nx_keep" tools/switch/
+
+- tool `Bash`: sed -n 380,395p src/fs_game.c; sed -n 2400,2420p src/fs_game.c; sed -n 950,962p include/variables.h; grep -n "held" tools/switch/nx.h | head -20
+
+- tool `Bash`: grep -n "03006D10\|03005050\|gUnknown_03006D10\|gUnknown_03005050" include/*.h src/ps2/*.c | head; grep -n "ending\|Ending\|ENDING" -r src/*.c include/*.h | hea
+
+- tool `Bash`: python3 - <<'E' p='tools/switch/shared.h' s=open(p).read() s=s.replace("static int sInView, sAsPlayer = -1;","static int sInView, sAsPlayer = -1, sSplit;  // sS
+
+- tool `Bash`: tools/switch/build.sh build/host 2>&1 | tail -3; S=/tmp/claude-1000/s/422438658205/scratchpad; timeout 300 build/host/code/boot build/host/port/port.gba 30000 -
+
+## Claude
+
+Host and Switch build both compile and the stage still runs. I'll add a walkthrough entry.
+
+- tool `Bash`: cat >> "docs/Running Walkthrough.md" <<'E'  ## Step 121: every player's keys after a stage, for the credits (2026-12-07)  - User, 3-player Switch session: in th
+
+## Claude
+
+I've made a fix for #2, but it hasn't run through the credits or on your Switch. My PC check only showed that the build compiles and a 4-player stage still runs the same.
+
+**Cause.** After a stage ends, the port goes back to one running game. The other players' link words are filled with player 1's, so every Link followed player 1's controller. The hook that feeds each player's own buttons into the game's key tables (`gs_hook_ps2_port_keys`) only ran during the shared stage.
+
+**Fix.** In [shared.h](tools/switch/shared.h), a new flag `sSplit` is set when the first stage is shared. From then on the hook also runs outside a stage, so each player's own pad drives their own Link. The credits read keys through the same tables. I haven't read the credits code itself to confirm it uses only those two functions.
+
+**Side effect to check.** The lobby and results screens after a stage will also use each player's own keys now, instead of copying player 1's. That should be more correct, but I haven't tested it.
+
+**Not changed.** The PS2 version, [shared.c](src/ps2/shared.c).
+
+**Docs.** I added Step 121 to the walkthrough.
+
+**Next.** A fresh `.nro` is built at `build/switch/fourswords.nro` for you to try in the credits. Then I'd take #5 (sound effects from other players).
+
+## User
+
+Let's move to 5
+
+- tool `Bash`: cat "$(ls -d ~/.claude/projects/-home-alex-Documents-zeldaalttp-ps2/memory)/audio-design.md"; sed -n 2136,2150p "docs/Running Walkthrough.md" | cut -c1-500; gre
+
+- tool `Bash`: grep -n "play_sound" src/*.c | head -3; grep -n "^void play_sound\|^u32 play_sound" -A25 src/*.c | head -60; sed -n 495,520p tools/switch/boot.c; sed -n 355,410
+
+- tool `Bash`: grep -rn "P1_SOUND\|sound_mix" tools/switch/*.h tools/switch/*.c | cut -c1-200 | head -20; grep -n "play_sound" include/functions.h | head -3; grep -rn "play_so
+
+- tool `Bash`: cat src/ps2/overlay_ranges.h | head -60; grep -n "void sub_08003DFC\|void play_sound\|sub_08003DFC(" src/*.c | head -5; sed -n 55,110p tools/switch/mixer.h
+
+- tool `Bash`: sed -n 258,268p "docs/Planning Doc.md"; grep -n -i "sound\|m4a\|0x03007" "docs/Running Walkthrough.md" | sed -n 1,40p | cut -c1-260
+
+- tool `Bash`: awk '/0x2E[0-9A-F]+|0x2F|0x30|0x31|0x32/' src/ps2/overlay_ranges.h | head -40; grep -n "overlay_ranges" tools/ps2/*.py | head -3; ls docs/shared_world 2>/dev/nu
+
+- tool `Bash`: sed -n 962,990p include/variables.h; grep -n "AS_PLAYER\|IS_PLAYER\|IS_THIS" src/*.c | cut -c1-150 | head -60; grep -n -B2 -A8 "play_sound\|sub_08003DFC" src/fs
+
+- tool `Bash`: grep -n "gLCDRegisterBuffer" src/*.c | cut -c1-170 | head -50; sed -n 9915,9940p src/fs_game.c; sed -n 12225,12245p src/fs_game.c; sed -n 6460,6480p src/file_se
+
+- tool `Bash`: sed -n 985,1030p src/rom2.c
+
+- tool `Bash`: cat asm/non_matching/rom2/play_sound.inc | head -60; grep -n "08003DFC" -r src/*.c | head -2; grep -n "^void sub_08003DFC\|sub_08003DFC:" -r src asm | head
+
+- tool `Bash`: cat asm/non_matching/rom1/sub_08003DFC.inc | head -80
+
+- tool `Bash`: grep -rln "0201EF20\|0x0201EDD0" asm src/*.c | head; 
+
+- tool `Bash`: grep -n "0201EF20\|0201EDD0" -B3 -A12 asm/non_matching/rom1/sub_08003E80.inc | head -70; grep -n "0201EF20\|0201EDD0" asm/non_matching/rom1/sub_08003688.inc asm
+
+- tool `Bash`: sed -n 1,110p asm/non_matching/rom1/sub_08003688.inc
+
+- tool `Bash`: cat tools/switch/rt.h; sed -n 1,83p tools/switch/rt.c; grep -n "gba_seen" -r tools src | head
+
+- tool `Bash`: grep -n "static u32 call\|call3" -A14 tools/switch/boot.c | head -50; sed -n 1,40p asm/non_matching/rom1/sub_08003704.inc 2>/dev/null; grep -rn "sub_08003704" s
+
+- tool `Bash`: sed -n 1,60p asm/non_matching/rom1/sub_08003704.inc; nm zeldaalttp.elf | grep -i "sub_08003704\|sub_08003688"; grep -n "F_sub_08003688" tools/switch/boot.sh
+
+- tool `Bash`: python3 - <<'E' p='tools/switch/boot.sh' s=open(p).read() s=s.replace("sub_08052A88 CreateObject sub_08012824 sub_08003688;","sub_08052A88 CreateObject sub_0801
+
+- tool `Bash`: sed -i 's|            W8(0x0201EF20, sSnd\[i\].n);|            W8(0x0201EF20, sSnd[i].n); if (getenv("SNDDBG")) fprintf(stderr, "sfx replay e=%x n=%d id0=%d\\n"
+
+- tool `Bash`: S=/tmp/claude-1000/s/422438658205/scratchpad; sed -i 's| if (getenv("SNDDBG")) fprintf(stderr, "sfx replay e=%x n=%d id0=%d\\n", e, sSnd\[i\].n, sSnd\[i\].id\[0
+
+- tool `Bash`: S=/tmp/claude-1000/s/422438658205/scratchpad; cp $S/shared.h.new tools/switch/shared.h; sed -i 's|            sSnd\[i\].heard = visible(e) != 0;|            sSn
+
+- tool `Bash`: python3 - <<'E' import re p='tools/switch/shared.h' s=open('/tmp/claude-1000/s/422438658205/scratchpad/shared.h.new').read() a=s.index("static void queue_sounds
+
+- tool `Bash`: S=/tmp/claude-1000/s/422438658205/scratchpad; python3 - <<'E' p='tools/switch/shared.h' s=open(p).read() s=s.replace("kept here with its entity, and played by t
+
+## Claude
+
+Other players' off-screen-for-P1 sounds now reach the mix: the audio differs from the old build from 305 s in, which is when the stage starts. I'll record the step in the walkthrough.
+
+- tool `Bash`: cat >> "docs/Running Walkthrough.md" <<'E'  ## Step 122: other players' sound effects (2026-12-07)  - Cause: an entity's sound effects are queued (count 0x0201E
+
+## Claude
+
+Sound effects from other players now get mixed in, but I haven't listened to the result. On the PC host (4 players, 30,000 frames) the stage runs as before and the audio changes from the stage start onward, so extra sounds are being added. I haven't run it on the Switch.
+
+**Cause.** The game queues an entity's sound effects and plays them from that entity's draw step, but only if the entity is on the camera's screen. The shared world draws with player 1's camera. The first draw step also empties the queue, so any sound outside player 1's screen was lost.
+
+**Fix**, in [shared.h](tools/switch/shared.h):
+- When the world draws, I record each entity's queued sounds and whether player 1's camera has it on screen.
+- During the other players' view passes, an unheard sound is marked due as soon as one of their cameras has that entity on screen.
+- After the view passes, the due sounds are played in player 1's memory.
+- Each sound plays once.
+
+My first attempt (restore the queue and let each view's draw step play it) produced bit-identical audio. The sound engine's track state is partly per player, so a sound played during another player's view pass is thrown away when the swap back happens.
+
+**Limits:**
+- A sound that no player's screen shows is still dropped, as in the original.
+- Other Links' sounds still use the game's own +200 variant, as in the original.
+- There is no panning yet.
+- The PS2 version is unchanged.
+
+I added Step 122 to the walkthrough. The code changes are in `tools/switch/shared.h`, `tools/switch/boot.c` and `tools/switch/boot.sh`, uncommitted. The Switch `.nro` isn't rebuilt yet.
+
+What next: #1 (objects on other screens not updating immediately) or #4 (the Bow-Wow crash)? For #4, a savestate or log from the crash would help, since the PC host may not reproduce it.
+
+## User
+
+Let's do #1
+
+- tool `Bash`: grep -n "sub_08012824\|sub_080126CC\|sub_0803E114" src/*.c | head; grep -n "Step 4[3-9]\|Step 5[0-9]" "docs/Running Walkthrough.md" | head -20; grep -n -i "rang
+
+- tool `Bash`: sed -n 505,560p src/file_select.c; sed -n 2464,2504p src/fs_game.c
+
+- tool `Bash`: grep -n -i "behind\|stale\|late\|delay\|immediately\|one frame\|lag" "docs/Running Walkthrough.md" | sed -n 1,60p | cut -c1-230
+
+- tool `Bash`: grep -n "DoObjectEntity" src/*.c | head -4; grep -n "^void DoObjectEntity" -A40 src/fs_game.c | head -70
+
+- tool `Bash`: grep -n "void sub_08014658" -B3 -A40 src/file_select.c | head -90; grep -n "sub_08015D9C\|sub_08008ED8" src/*.c | head
+
+- tool `Bash`: grep -n "gUnknown_02000028" src/*.c | head -30; sed -n 1983,2060p src/file_select.c
+
+- tool `Bash`: sed -n 262,310p src/main.c; sed -n 740,822p src/file_select.c
+
+- tool `Bash`: cat asm/non_matching/rom1/sub_08008ED8.inc | head -150
+
+- tool `Bash`: grep -ln "02000028" asm/*.s asm/*/*.s asm/*/*/*.inc 2>/dev/null | head; grep -n "02000028" src/*.c include/*.h | head
+
+- tool `Bash`: grep -n "02000028" -B12 -A6 asm/non_matching/rom1/sub_08008EFC.inc | head -60; grep -rn "sub_08008EFC\|0x03000530\|03000530" tools/switch/boot.c src/ps2/*.c | h
+
+- tool `Bash`: python3 - <<'E' p='tools/switch/shared.h' s=open(p).read() s=s.replace("static void view_pass(void)\n{","""// A tile change (a bush cut, a chest opened, a door 
+
+- tool `Bash`: sed -i 's|                sDirty = R8(0x02000028) \| R8(0x02000029);|                sDirty = R8(0x02000028) \| R8(0x02000029); { static int nd; if (sDirty \&\&
+
+- tool `Bash`: sed -i 's|if (sDirty \&\& getenv("DIRTYDBG")) fprintf(stderr, "dirty %d f%u\\n", ++nd, sFrame);|if (getenv("DIRTYDBG") \&\& sFrame % 50 == 0) fprintf(stderr, "d
+
+- tool `Bash`: sed -i 's|if (getenv("DIRTYDBG") \&\& sFrame % 50 == 0) fprintf(stderr, "dirty f%u %d %d idx %d\\n", sFrame, R8(0x02000028), R8(0x02000029), R8(0x03000204)), nd
+
+- tool `Bash`: cp /tmp/claude-1000/s/422438658205/scratchpad/boot.c.orig /tmp/b.orig 2>/dev/null; python3 - <<'E' import re p='tools/switch/boot.c' t=open(p).read() t=re.sub(r
+
+- tool `Bash`: sed -i '745s/sNDrawn = 0;/sNDrawn = 0, sDirty = 0;/' tools/switch/boot.c && git diff tools/switch/boot.c | grep "^[+-]"; tools/switch/build.sh build/host 2>&1 |
+
+- tool `Bash`: sed -i 's|        sDirty = 1, fprintf(stderr, "map dirty f%u\\n", sFrame);|        sDirty = 1;|' tools/switch/shared.h; tools/switch/boot.sh build/host/code 2>&
+
+- tool `Read`: /tmp/claude-1000/s/422438658205/scratchpad/o2/all.png
+
+- tool `Bash`: cat >> "docs/Running Walkthrough.md" <<'E'  ## Step 123: tile changes on the other players' screens (2026-12-07)  - User, 3-player Switch session: objects on th
+
+## Claude
+
+I've made a fix for #1, but it rests on a reading of the code and I couldn't reproduce the symptom. My PC test (4 players, 30,000 frames) only shows that it runs, with frame time unchanged and clean-looking screens.
+
+**What I found.** The game doesn't skip updates for off-screen objects: `DoObjectEntity` runs every entity each frame. What I found instead is a per-player flag. A tile change (a bush cut, chest opened, door or switch) marks that player's BG map for rebuilding by setting `gUnknown_02000028[...]`. That byte is in the per-player memory, so the flag was set only in player 1's copy. Players 2 and up only rebuilt their BG maps when their own camera scrolled, so they saw the change late.
+
+**What I changed:**
+- The shared-world runner (`tools/switch/shared.h`) now notices when the world's map-rebuild step runs with the flag set.
+- Each other player's view pass then sets its own flag before its own rebuild.
+- `rt.h` and `rt.c` gained the hook for this.
+
+**Cost.** Player 1's own scrolling sets the same flag, so the other screens also rebuild on most scrolling frames (1,898 of 30,000 in my test). I didn't measure what that costs on the console.
+
+**Not confirmed.** My random-input test didn't trigger a tile change on another player's screen. If you still see objects updating late on players 2 and 3 after this fix, tell me what the object was (an enemy, a chest or door, a sprite animation) and I'll look elsewhere. Candidates are entity sprite state and objects created from the room lists.
+
+I added Step 123 to the walkthrough. Like the other two fixes, it's uncommitted and the PS2 version is unchanged. A single `tools/switch/build.sh` run will rebuild the `.nro` with the fixes for #2, #5 and #1.
+
+I'd take #4 (the Bow-Wow crash) or #3 (Vaati corruption) next. Both need a reproduction, so a savestate or any log from your session would help most.
+
+## User
+
+Let's go back to the DSi levels
+
+- tool `Bash`: grep -n "sub_0800D67C" src/*.c | head -20; grep -n "^void sub_0800D67C" -B2 -A25 src/*.c | head -50
+
+- tool `Bash`: sed -n 575,640p src/game_select.c
+
+- tool `Bash`: S=/tmp/claude-1000/s/422438658205/scratchpad; mkdir -p $S/map && python3 tools/dsi_zelmap.py --png $S/map 2>&1 | tail -3; ls $S/map | head -30
+
+- tool `Read`: /tmp/claude-1000/s/422438658205/scratchpad/map/dsi_stage127_ts8.png
+
+- tool `Bash`: sed -n 59,200p tools/dsi_zelmap.py | cut -c1-170; sed -n 1,60p tools/fs_rooms.py | cut -c1-170
+
+- tool `Bash`: python3 -I - <<'E' import sys,struct sys.path.insert(0,'tools') import dsi_zelmap as Z d=open('reference/dsi/fsae.app','rb').read() dsi=Z.Dsi(d) ts=8;m=127 lay=
+
+- tool `Bash`: grep -n "== 70\b\|== 0x46\|!= 70\b\|== 71\b\|, 70)\|(70,\|0x46)" src/fs_game.c src/file_select.c src/rom*.c src/hud.c | head -20
+
+- tool `Bash`: python3 -I - <<'E' import sys,struct sys.path.insert(0,'tools') import dsi_zelmap as Z import fs_rooms as F d=open('reference/dsi/fsae.app','rb').read() dsi=Z.D
+
+- tool `Bash`: python3 -I - <<'E' import struct rb=open('baserom.gba','rb').read() gc=rb[0x14AB24:0x14AB24+6404]; gb=struct.unpack('<6404H',rb[0x147900+0x1C:0x147900+0x1C+1280
+
+- tool `Bash`: grep -rln "0814791C\|08147900" asm src/*.c 2>/dev/null | head; 
+
+- tool `Bash`: for f in sub_0800935C sub_08009450 sub_080094BC sub_080094CC; do echo "=== $f"; cat asm/non_matching/rom1/$f.inc | head -50; done; grep -n "0814791C\|08147900" 
+
+- tool `Bash`: python3 -I - <<'E' import sys,struct,difflib,collections sys.path.insert(0,'tools') import dsi_zelmap as Z d=open('reference/dsi/fsae.app','rb').read() z=dict(Z
+
+- tool `Bash`: python3 -I - <<'E' import sys,struct,difflib,collections sys.path.insert(0,'tools') import dsi_zelmap as Z d=open('reference/dsi/fsae.app','rb').read() z=dict(Z
+
+- tool `Bash`: python3 -I - <<'E' import sys,struct,collections sys.path.insert(0,'tools') import dsi_zelmap as Z d=open('reference/dsi/fsae.app','rb').read() z=dict(Z.entries
+
+- tool `Bash`: python3 - <<'E' p='tools/switch/dsi_level.h' s=open(p).read() s=s.replace("""    at = lv_alloc(buf, n);     for (i = 0; i < 0x800000; i += 4) {""","""    if (en
+
+- tool `Bash`: tools/switch/boot.sh build/host/code 2>&1 | grep -i error; for st in 127 136; do timeout 600 build/host/code/boot build/host/port/port.gba 40000 --dsi-level $st
+
+- tool `Bash`: cat >> "docs/Running Walkthrough.md" <<'E'  ## Step 124: DSi floor behaviours renumbered (2026-12-07)  - Bug (user, 3-player Switch session): DSi stages load bu
+
+## Claude
+
+I found a likely cause for the chests and made a fix, but I haven't seen a chest open.
+
+**Cause.** The chest is the same tile in the DSi (metatile 0x46 closed, 0x47 open; types 269 and 270). What differs is the floor-behaviour value the game reads for that tile: 0x2A in the GBA table and 0x2B in the DSi's. The DSi inserted one new behaviour at 18, so every GBA behaviour from 18 up is one higher in its table. The GBA code still compares against its own numbers, so chests, and probably other tile interactions, never matched.
+
+**Fix.** In [dsi_level.h](tools/switch/dsi_level.h), the DSi behaviour table is converted to the GBA's numbering as it loads. The 10 tiles that use the new behaviour 18 get no behaviour, because I don't know what 18 does.
+
+**Checked.** Stages 127 and 136 still run for 40,000 frames with 4 players. My random-input test didn't open a chest, so the fix itself is unconfirmed. Not run on the Switch.
+
+**Still open.** The type tables are also heavily shifted above type 270, and the GBA code has hard-coded type and metatile numbers of its own (like `== 270`, `0x107`). Other objects may still misbehave on DSi stages for that reason.
+
+**Next.** The best test is to put Link next to a chest in stage 127, or have you try it on the Switch. If chests still fail, or other objects fail, send me the stage and object and I'll trace that one. I added Step 124 to the walkthrough, uncommitted like the other fixes.
+
+## User
+
+Commit and push these changes. I'd like to be able to record a replay in MelonDS and attempt to replay it with the recomp
+
+- tool `Bash`: git status --short && git diff --stat && git remote -v | head -2 && git branch --show-current
+
+- tool `Bash`: S=/tmp/claude-1000/s/422438658205/scratchpad; cat $(ls -tr ~/.claude/projects/-home-alex-Documents-zeldaalttp-ps2/*.jsonl) > $S/all.jsonl && python3 tools/ps2/a
+

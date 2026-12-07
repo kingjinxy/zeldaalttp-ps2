@@ -33,7 +33,8 @@ void gba_swi(u32 n, u32 *r0, u32 *r1, u32 *r2, u32 *r3);  // tools/tr_check.c
 u32 gba_untranslated(const char *name);
 
 void gba_seen(u32 r0);  // the shared world watches entity draw steps (boot.c; src/ps2/shared.c)
-#define GSTATE_TRACE(a) do { if ((u32)(uintptr_t)(a) == 0x08003688u) gba_seen(r0); } while (0)
+void gba_map_build(void);  // and the BG map rebuild (sub_08008ED8)
+#define GSTATE_TRACE(a) do { if ((u32)(uintptr_t)(a) == 0x08003688u) gba_seen(r0); else if ((u32)(uintptr_t)(a) == 0x08008ED8u) gba_map_build(); } while (0)
 #define GSTATE_LOCALS u32 r0, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, lr, n, z, c, v
 #define GSTATE_LOAD() (r0 = gCpu.r[0], r1 = gCpu.r[1], r2 = gCpu.r[2], r3 = gCpu.r[3], r4 = gCpu.r[4], \
     r5 = gCpu.r[5], r6 = gCpu.r[6], r7 = gCpu.r[7], r8 = gCpu.r[8], r9 = gCpu.r[9], r10 = gCpu.r[10], \

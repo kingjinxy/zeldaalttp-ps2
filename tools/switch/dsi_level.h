@@ -186,13 +186,19 @@ static u32 lv_stage(u32 d)
 
 // What each metatile type is: the Anniversary Edition's two tables are longer than the GBA's and differ inside it, so
 // every ROM word naming a GBA table is pointed at the DSi's. zeldat.bin entry 639: collision (u8, for
-// gUnknown_0814AB24); entry 638: floor behaviour (u16, for gUnknown_08147900 + 0x1C).
+// gUnknown_0814AB24); entry 638: floor behaviour (u16, for gUnknown_08147900 + 0x1C), renumbered to the GBA's behaviours.
 static void lv_type_table(u32 gba, u32 entry, u32 size)  // size: the GBA table's
 {
     static u8 buf[0x4000];
     u32 n = lv_entry(20, entry, buf, sizeof buf), at, i, v, found = 0;
     if (n < size)
         die("fsae.app: type table of %u bytes", n);
+    if (entry == 638)  // the DSi's behaviour numbers: a new one at 18, every GBA number from 18 up one higher; back to the GBA's
+        for (i = 0; i + 1 < n; i += 2) {
+            u32 b = buf[i] | buf[i + 1] << 8;
+            b = b == 18 ? 0 : b > 18 ? b - 1 : b;  // shortcut: the 10 tiles with the new behaviour 18 get none; when known, give it a place
+            buf[i] = b, buf[i + 1] = b >> 8;
+        }
     at = lv_alloc(buf, n);
     for (i = 0; i < 0x800000; i += 4) {
         memcpy(&v, rom + i, 4);

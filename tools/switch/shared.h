@@ -6,7 +6,7 @@
 #define NOVERLAY (sizeof(sOverlay) / sizeof(sOverlay[0]))
 #define LIVE_SIZE 0x78000u
 
-static int sInView, sAsPlayer = -1;
+static int sInView, sAsPlayer = -1, sSplit;  // sSplit: a stage has been shared; outside one (credits, lobby) the others' keys still go in
 static u8 sPerPlayer[LIVE_SIZE / 8];
 static struct Gba sPark;  // player 1's own bytes while another's are in the live block (sGba[0] is the live block)
 #define OWN(i) ((i) ? &sGba[i] : &sPark)
@@ -92,7 +92,7 @@ void gs_hook_ps2_port_keys(u32 e)
     static u16 held[8], pressed[8];
     int i;
     (void)e;
-    if (sShared)
+    if (sShared || sSplit)
         for (i = 0; i < sPlayers; i++) {
             if (!sInView) {
                 u16 v = (sGba[i].held & 0x3FF) | (i < 4 ? R16(0x04001580 + 2 * i) & 0x400 :
@@ -111,10 +111,62 @@ void gs_hook_ps2_port_keys(u32 e)
 static u32 sDrawn[512];
 static int sNDrawn;
 
+// The game queues an entity's sound effects (count 0x0201EF20, ids 0x0201EDD0) and plays them from that entity's draw step if
+// it's on the screen (sub_08003704). One world draws only for player 1's camera, so a sound out of player 1's view is
+// kept here with its entity and played (play_late) when a view has the entity on its screen. heard: 0 not yet, 2 due, 1 played.
+static struct { u32 e; u8 n, heard; u16 id[8]; } sSnd[64];
+static int sNSnd;
+
+static u32 visible(u32 e)  // sub_08003704: the entity is on the screen of the camera in place
+{
+    struct Cpu save = gCpu;
+    u32 r;
+    gCpu.r[0] = e, gCpu.r[14] = MAGIC | 1, gCpu.r[15] = F_sub_08003704;
+    do
+        gstate_run(gCpu.r[15]);
+    while ((gCpu.r[15] | 1) != (MAGIC | 1));
+    r = gCpu.r[1];
+    gCpu = save;
+    return r;
+}
+
 void gba_seen(u32 r0)  // rt.h's GSTATE_TRACE: an entity's draw step (sub_08003688)
 {
-    if (sShared && sHolder == 0 && !sInView && sNDrawn < 512)
+    if (sShared && sHolder == 0 && !sInView && sNDrawn < 512) {
+        u32 n = R8(0x0201EF20), i;
+        if (n > 8)
+            n = 8;
+        if (!sNDrawn)
+            sNSnd = 0;
+        if (n && sNSnd < 64) {
+            sSnd[sNSnd].e = r0, sSnd[sNSnd].n = n, sSnd[sNSnd].heard = visible(r0) != 0;
+            for (i = 0; i < n; i++)
+                sSnd[sNSnd].id[i] = R16(0x0201EDD0 + 2 * i);
+            sNSnd++;
+        }
         sDrawn[sNDrawn++] = r0;
+    }
+}
+
+static void queue_sounds(u32 e)  // a view has e on its screen: its sounds that no view has heard are due
+{
+    int i;
+    for (i = 0; i < sNSnd; i++)
+        if (sSnd[i].e == e && !sSnd[i].heard && visible(e))
+            sSnd[i].heard = 2;
+}
+
+// after the views, with player 1's bytes back in place (the sound engine's track state is per player: played during a
+// view pass the sound would be lost with the swap): play the due sounds as the draw step does
+static void play_late(void)
+{
+    int i, k;
+    for (i = 0; i < sNSnd; i++)
+        if (sSnd[i].heard == 2) {
+            for (k = 0; k < sSnd[i].n; k++)
+                call(F_sub_0800D1C0, sSnd[i].e, sSnd[i].id[k]);
+            sSnd[i].heard = 1;
+        }
 }
 
 static u32 arrow_manager(void)
@@ -141,6 +193,7 @@ static void draw_entities(void)
         u32 e = sDrawn[k];
         if (e == m)
             continue;
+        queue_sounds(e);
         if (R8(e + 8) == 6 && R8(e + 9) == 16)
             call(F_DoObjectEntity, e, 0);
         else if (R8(e + 8) == 6 && R8(e + 9) == 46 && R8(e + 0x0A) == 0) {  // the YOU marker, over the viewer's Link
@@ -155,6 +208,18 @@ static void draw_entities(void)
         } else
             call(F_sub_08003688, e, 0);
     }
+}
+
+// A tile change (a bush cut, a chest opened, a door or switch) marks the screen's BG map for rebuilding (gUnknown_02000028,
+// one flag per buffer), in the memory of the player whose pass ran it: player 1's. The others' flags are their own, so their
+// maps stayed as they were until their camera scrolled. The world pass's rebuild (sub_08008ED8, which clears nothing itself
+// but the frame's VBlank does) is watched for its flag; each view pass then sets its own.
+static int sDirty;
+
+void gba_map_build(void)  // rt.h's GSTATE_TRACE: sub_08008ED8 starts
+{
+    if (sShared && sHolder == 0 && !sInView && R8(0x02000028 + (R8(0x03000204) & 1)))
+        sDirty = 1;
 }
 
 static void view_pass(void)
@@ -172,6 +237,8 @@ static void view_pass(void)
             u8 rot;
             draw_entities();
             call(F_sub_08015D9C, 0, 0);
+            if (sDirty)
+                W8(0x02000028 + (R8(0x03000204) & 1), 1);
             call(F_sub_08008ED8, 0, 0);
             call(F_sub_0802CD3C, 0, 0);
             rot = R8(0x03006C80 + 0x6C);
@@ -257,6 +324,6 @@ static void try_enter(void)
             W8(a + 0x18, sPlayers - 1);
         }
     }
-    sHolder = 0, sNDrawn = 0, sShared = 1;
+    sHolder = 0, sNDrawn = 0, sShared = 1, sSplit = 1;
     fprintf(stderr, "frame %u: shared: the world runs once from here (%d players)\n", sFrame, sPlayers);
 }

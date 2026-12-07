@@ -742,7 +742,7 @@ static void run(void)  // main.c's loop
         int i;
         if (sShared) {  // the world's frame in player 1's coroutine, then a view pass for each other player
             G = &sGba[0];
-            sNDrawn = 0;
+            sNDrawn = 0, sDirty = 0;
             double t = now();
             co_run(0);
             sGameTime += now() - t;
@@ -762,6 +762,7 @@ static void run(void)  // main.c's loop
                     draw(i);
                 }
                 overlay_swap(0, 0);
+                play_late();
                 sInView = 0;
                 if (arrow_manager())
                     W8(arrow_manager() + 0x68, 0xFF);

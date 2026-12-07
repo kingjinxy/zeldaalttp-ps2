@@ -2465,3 +2465,58 @@ kinds.
   overrides). `PORT_SUM` goes to `boot.c` only.
 - Measured: full build 3 min 35 s, nothing changed 7 s, one line in `nx.h` 8 s. The PC host still runs a stage.
 - Delete the output directory's `code/` and `build/switch/` to force everything.
+
+## Step 121: every player's keys after a stage, for the credits (2026-12-07)
+
+- User, 3-player Switch session: in the credits (single-screen setup, as the original) player 1's keys moved every Link.
+- Cause: outside the shared stage only instance 0 runs (`sGames` = 1) and `link_exchange` gives the other players
+  player 1's words; `gs_hook_ps2_port_keys` (every player's own buttons into the game's key tables) ran only while `sShared`.
+- Fix (`tools/switch/shared.h`): `sSplit`, set when a stage is first shared, makes the hook run outside the stage too.
+  The credits read the same tables (`sub_08037750`, `sub_0803DD94`). The PS2 `src/ps2/shared.c` is not changed.
+- State: PC host and Switch build compile; a 4-player stage run is unchanged. Not run through the credits or on the console.
+  Side effect to watch: the lobby and results screens also use each player's own keys now.
+
+## Step 122: other players' sound effects (2026-12-07)
+
+- Cause: an entity's sound effects are queued (count 0x0201EF20, ids 0x0201EDD0) and played from its draw step
+  (`sub_08003688`) only if it is on the camera's screen (`sub_08003704`). The one world draws with player 1's camera, and the
+  first draw step empties the queue, so sounds out of player 1's view were dropped.
+- First try, wrong: restore the queue before each view's draw step. The audio came out bit-identical: the sound engine's
+  track state is partly per player (overlay), so a sound played in a view pass is lost when the swap back happens.
+- Now (`tools/switch/shared.h`): `gba_seen` records the entity and ids of a queue and whether player 1 had it on screen; in the
+  view passes `queue_sounds` marks the unheard ones the view has on screen; `play_late` (called after `overlay_swap(0, 0)`
+  in `run()`) plays them with `sub_0800D1C0` in player 1's memory. Each sound is played once, as on the first screen with
+  it. Other Links' sounds keep the game's own +200 variant (as the original, for a Link that isn't the local one).
+- PC, 4 players, 30,000 frames: the stage runs as before; the audio differs from the old build from the stage on (the
+  extra sounds). Not listened to; not run on the console. The PS2 port is not changed. Sounds still follow the game's
+  camera culling: nothing out of every screen is heard; no panning (later, see the audio design note).
+
+## Step 123: tile changes on the other players' screens (2026-12-07)
+
+- User, 3-player Switch session: objects on the screens other than player 1's weren't updated immediately.
+- Reading, not reproduced: the game keeps no update culling for entities (`DoObjectEntity` runs them all), but tile changes (a
+  bush cut, chest, door, switch: `sub_080144F0`, `sub_0801478C`, asm writers) set the BG map's rebuild flag
+  `gUnknown_02000028[gUnknown_03000204]` only in the memory of the pass that ran them. That byte is in the per-player
+  overlay (0x02000000-0x0200002C), so the view passes never rebuilt the other players' BG maps for a change; it showed when
+  their camera scrolled.
+- Fix (`tools/switch/shared.h`, `rt.h`/`rt.c`): `GSTATE_TRACE` also reports the entry of `sub_08008ED8` (`gba_map_build`);
+  in the world pass it records whether the flag is set (`sDirty`, cleared each frame), and each view pass sets its own flag
+  before its own `sub_08008ED8`. The flag is also set by player 1's own scrolling (1,898 of 30,000 frames in the test), so
+  the others rebuild their map then too; frame time unchanged (0.55 ms, 4 players).
+- State: PC host, 4 players, 30,000 frames: runs, screens look as before. A tile change on another screen wasn't staged, so the
+  fix isn't confirmed, and other causes of the symptom (sprite state of entities, objects spawned by the room lists) weren't
+  looked at. PS2 port not changed. Switch build: the code must be recompiled after the `rt.h` change (`build.sh` does it).
+
+## Step 124: DSi floor behaviours renumbered (2026-12-07)
+
+- Bug (user, 3-player Switch session): DSi stages load but chests can't be opened.
+- Found: stage 127's chests are metatile 0x46 (closed) and 0x47 (open) in the DSi tileset, as the GBA's; their types are 269
+  and 270, and the object (6, 24) (`sub_08053610`) waits for type 270. What differs is the floor-behaviour value the game reads
+  through `0x0814791C`: type 269 is 0x2A on the GBA and 0x2B in the DSi's table (`zeldat.bin` 638).
+- Aligning the two tables by their collision bytes: behaviours 0-17 are equal, the DSi has a new one at 18, and every GBA value
+  from 18 up is one higher in the DSi (18 -> 19 ... 104 -> 105). The game's code compares with the GBA's numbers.
+- Fix (`tools/switch/dsi_level.h`, `lv_type_table`): entry 638 is renumbered to the GBA's behaviours as it is loaded; the 10
+  tiles with the new behaviour 18 get none (what 18 does isn't known).
+- State: PC, 4 players, 40,000 frames: stages 127 and 136 run. No chest was opened in the test (random input), so the fix
+  isn't confirmed. Other hard-coded numbers in the GBA code (metatile types such as 270, metatile ids such as 0x107) may
+  differ in the DSi too: the alignment shows many shifts in the type tables above type 270. Not run on the Switch.
