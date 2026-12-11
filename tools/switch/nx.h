@@ -412,7 +412,6 @@ static int choose_controllers(void)
 
 // shortcut: a text screen in front of it, for the sound choice and for testing with a set count (handheld too, which
 // the controller screen doesn't allow for several players)
-static int sStage;  // a DSi run's first stage (dsi_level.h), 0: the game's own stages
 
 static int menu(void)  // the player count, 0: quit
 {
@@ -427,10 +426,6 @@ static int menu(void)  // the player count, 0: quit
         down = padGetButtonsDown(&pad);
         if (down & HidNpadButton_X)
             next_sound();
-        if (sHaveDsi && down & (HidNpadButton_R | HidNpadButton_ZR))
-            sStage = !sStage ? 123 : sStage == 125 ? 132 : sStage == 134 ? 0 : sStage + 1;
-        if (sHaveDsi && down & (HidNpadButton_L | HidNpadButton_ZL))
-            sStage = !sStage ? 134 : sStage == 132 ? 125 : sStage == 123 ? 0 : sStage - 1;
         if (down & (HidNpadButton_AnyUp | HidNpadButton_AnyRight))
             n = n == 8 ? 2 : n + 1;
         if (down & (HidNpadButton_AnyDown | HidNpadButton_AnyLeft))
@@ -443,18 +438,13 @@ static int menu(void)  // the player count, 0: quit
                 note = "The controller screen was closed or failed (see log.txt).";
             consoleInit(NULL);
         }
-        char stage[32] = "off";
-        if (sStage)
-            snprintf(stage, sizeof stage, "%s %d", sStage < 132 ? "Realm of Memories" : "Hero's Trial",
-                     sStage < 132 ? sStage - 122 : sStage - 131);
         printf("\x1b[2J\x1b[3;3HFour Swords port"
                "\x1b[6;3HA: choose controllers and start"
                "\x1b[8;3HX: sound: %s (in a game: click the right stick)"
                "\x1b[11;3HTesting: D-pad sets players < %d >, Y starts with them."
                "\x1b[12;3HOnly one controller connected: hold ZR to drive player 2, ZL to drive everyone."
-               "\x1b[14;3H%s%s"
                "\x1b[16;3H%s",
-               sound_name(), n, sHaveDsi ? "L/R: DSi area: " : "", sHaveDsi ? stage : "", note);
+               sound_name(), n, note);
         consoleUpdate(NULL);
     }
     consoleExit(NULL);
@@ -552,10 +542,8 @@ static int nx_start(void)  // the folder, log, ROM, screen and controllers; 0: n
             return 0;
         sOneWorld = 1;
         fprintf(stderr, "%d players\n", sPlayers);
-        if (sStage && !lv_run(DIR_ "fsae.app", sStage)) {
-            message("Can't load the DSi stages from\n  " DIR_ "fsae.app");
-            return 0;
-        }
+        if (sHaveDsi && !lv_map(DIR_ "fsae.app"))
+            fprintf(stderr, "no DSi map from fsae.app\n");
         padInitialize(&sPads[0], HidNpadIdType_No1, HidNpadIdType_Handheld);
         for (i = 1; i < 8; i++)
             padInitialize(&sPads[i], (HidNpadIdType)(HidNpadIdType_No1 + i));

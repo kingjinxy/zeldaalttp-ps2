@@ -15,14 +15,17 @@ sys.path.insert(0, os.path.join(ROOT, "tools", "ps2"))
 from moved import moved  # noqa: E402
 
 CHANGED = {  # file: (where its compiled copy goes, extra defines, the functions taken from it)
-    "fs_game": (0x08710000, [], ["sub_080383F0", "sub_08039D64", "sub_08052A88", "sub_08052B88", "sub_08052C0C",
+    "fs_game": (0x08710000, [], ["sub_080383F0", "sub_08039D64", "sub_08039CD4", "sub_08052A88", "sub_08052B88", "sub_08052C0C",
                                  "sub_08055A08", "sub_0805BF9C", "sub_08037750", "sub_0803DD94",
-                                 "sub_0803781C", "sub_0803E114", "DoObjectEntity"]),
+                                 "sub_0803781C", "sub_0803E114", "DoObjectEntity", "sub_0805DD04"]),
     "file_select": (0x08780000, ["-DNONMATCHING"], ["sub_08012824", "sub_0802D9A8", "sub_0802DB24", "sub_0802DC2C",
                                                   "sub_08026B80", "sub_08026C50", "sub_080133D0"]),
+    "rom2a": (0x087C0000, ["-DNONMATCHING"], ["sub_08030100", "sub_080304FC", "sub_080305BC"]),
 }
 HOOKS = {"ps2_as_player": 0x087E0000, "ps2_as_player_end": 0x087E0010, "ps2_port_keys": 0x087E0030,
-         "ps2_dsi_stage": 0x087E0040}  # the host's (boot.c)
+         "ps2_dsi_stage": 0x087E0040,
+         "ps2_dsi_run": 0x087E0050,
+         "ps2_dsi_run_on": 0x087E0060}  # the host's (boot.c)
 TABLES = 0x087F0000  # gPlayerRecordPtrs, gPlayerLinkPtrs, gPlayerBlockPtrs, 8 words each (as src/ps2/players.c)
 RECORDS = 0x04001000
 out = os.path.abspath(sys.argv[1])

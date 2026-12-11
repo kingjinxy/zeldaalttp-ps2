@@ -131,6 +131,16 @@ void sub_0803008C(void)
     }
 }
 
+#ifdef PLATFORM_SWITCH
+// The Anniversary Edition's two areas on the stage select, as entries 5 (Realm of Memories) and 6 (Hero's Trial) while
+// the host has the user's DSi file: PS2_DSI_MAP is the host's block of data for them (tools/switch/dsi_level.h). Byte 8 of
+// gUnknown_02016D60 is the selection, byte 10 Vaati unlocked, byte 9 the door screen: 0 closed, 1-3 open with the left,
+// middle or right door chosen (which of the area's three runs). The host draws that screen over the map.
+#define PS2_DSI_MAP ((const u32 *)0x087E1000)  // [0] = 1 when there; [1], [2] the two name banners (2 KB each)
+#define PS2_DSI (PS2_DSI_MAP[0] == 1)
+void ps2_dsi_run(u32 sel);  // the host's: the selection | door << 8
+#endif
+
 #ifdef NONMATCHING
 struct Select02016D60b { u8 pad[8]; u8 sel; u8 unk9; u8 unkA; u8 last; };
 
@@ -169,6 +179,11 @@ void sub_08030100(void)
         r = sub_080397F0();
         ((struct Select02016D60b *)&gUnknown_02016D60)->unkA = r;
         ((struct Select02016D60b *)&gUnknown_02016D60)->last = r ? 4 : 3;
+#ifdef PLATFORM_SWITCH
+        ((struct Select02016D60b *)&gUnknown_02016D60)->unk9 = 0;
+        if (PS2_DSI)
+            ((struct Select02016D60b *)&gUnknown_02016D60)->last = 6;  // 4, Vaati, is stepped over while locked
+#endif
         gUnknown_03006C80.unk3 = 0;
         gUnknown_03000830 = 0;
         sub_0800D1A0();
@@ -283,14 +298,49 @@ void sub_080304FC(void)
         sub_08037750();
         sub_0800099C();
         k = gUnknown_03005E10[0];
+#ifdef PLATFORM_SWITCH
+        s = (struct Select02016D60 *)&gUnknown_02016D60;
+        if (PS2_DSI && s->sel >= 5) {
+            if (s->unk9 && (k & 0x30)) {  // left, right: the door
+                s->unk9 = (s->unk9 - 1 + ((k & 0x20) ? 2 : 1)) % 3 + 1;
+                play_sound(61);
+                k = 0;
+            } else if (s->unk9 && (k & 2)) {  // B: back to the map
+                s->unk9 = 0;
+                play_sound(61);
+                k = 0;
+            } else if (!s->unk9 && (k & 9)) {  // open the door screen
+                s->unk9 = 1;
+                play_sound(62);
+                k = 0;
+            } else if (s->unk9)
+                k &= 9;  // A, Start: enter, as on the map
+        }
+#endif
         if (k & 0x60) {
             s = (struct Select02016D60 *)&gUnknown_02016D60;
             s->sel = s->sel == s->last ? 0 : s->sel + 1;
+#ifdef PLATFORM_SWITCH
+            if (s->sel == 4 && !s->unkA)
+                s->sel = 5;
+            if (PS2_DSI && s->sel >= 5) {
+                sub_080009F4((void *)0x06014000, PS2_DSI_MAP[s->sel - 4], 0x800);
+                play_sound(0x80020000);
+            } else
+#endif
             sub_08030214(s->sel);
             play_sound(61);
         } else if (k & 0x90) {
             s = (struct Select02016D60 *)&gUnknown_02016D60;
             s->sel = s->sel == 0 ? s->last : s->sel - 1;
+#ifdef PLATFORM_SWITCH
+            if (s->sel == 4 && !s->unkA)
+                s->sel = 3;
+            if (PS2_DSI && s->sel >= 5) {
+                sub_080009F4((void *)0x06014000, PS2_DSI_MAP[s->sel - 4], 0x800);
+                play_sound(0x80020000);
+            } else
+#endif
             sub_08030214(s->sel);
             play_sound(61);
         } else if (k & 9) {
@@ -333,6 +383,12 @@ void sub_080305BC(void)
             gPaletteBuf2[0] = 0;
             gUnknown_03006C80.unk1 = gUnknown_08427938[((u8 *)&gUnknown_02016D60)[8]];
             gUnknown_03006C80.unk2 = ((u8 *)&gUnknown_02016D60)[8] == 0;
+#ifdef PLATFORM_SWITCH
+            ps2_dsi_run(((u8 *)&gUnknown_02016D60)[8] | (((u8 *)&gUnknown_02016D60)[9] - 1) << 8);
+            // shortcut: a DSi run counts as Sea of Trees (area 0) for bosses and progress; its own record, later
+            if (((u8 *)&gUnknown_02016D60)[8] >= 5)
+                gUnknown_03006C80.unk1 = 0;
+#endif
             if (gUnknown_03006C80.unk1 == 2 && ((u8 *)&gUnknown_02016D60)[10] > 1)
                 set_main_state(3);
             else

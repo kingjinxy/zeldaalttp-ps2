@@ -2562,3 +2562,57 @@ kinds.
   skipped the `unk2` test, 132 and 123 started and played through the picker. A run without the option is unaffected.
 - Not checked: a real stage clear (second and third stage, end of run), the way in through a red warp, the Switch build on
   the console. The third stage takes the boss's place; how the DSi ends these runs isn't known.
+
+## Step 128: the DSi areas on the stage select (2026-12-11)
+
+- User: the stage select with the DSi art and the new stages, chosen from there like normal.
+- DSi: after the map, the new areas have a "CHOOSE A DOOR" screen (seen in melonDS for the Realm of Memories); the door
+  is which of the three runs is played.
+- Art (`lv_map`, `dsi_level.h`), from the user's file over the GBA's at load: map tiles `zeldat` 447, third tilemap 453
+  (Triforce and tower, unlocked look; 452-457 are the other looks), background palette 51, Sea of Trees' sprites 462,
+  area names `zeldat_us_en` 8 and 9. The GBA's other menu sheets are the DSi's byte for byte (460, 461, 463).
+  Without 462 the GBA's sprites painted terrain over the Triforce and the tower.
+- Menu (`src/rom2a.c`, `src/fs_game.c` under `PLATFORM_SWITCH`): entries 5 and 6, Vaati's (4) stepped over while locked,
+  cursor at (136,102) and (232,102), no medals beside it. Up/down picks the door; the host draws three boxes for it.
+  `ps2_dsi_run` tells the host the choice; the picker hook then loads the run's stages, and puts the GBA's tables back
+  for any other area. The Switch text menu's L/R choice is gone: the map is on whenever `fsae.app` is there.
+- Test method: a temporary edit in `boot.c` setting the main state to 5 (stage select) in the replay run, with scripted
+  keys. For Vaati's entry, byte `0x02016D6A` held at 1 while the screen set up.
+- Checked on the PC: every entry with its name and cursor, Vaati's Palace forced on, Hero's Trial starting stage 132 from
+  the map, Sea of Trees with and without the DSi file; `make compare` OK. A build trap:
+  `make NONMATCHING=1 objects` leaves objects `portrom.py` can't relink, so run `make compare` again before `build.sh`.
+- Not checked: the Switch, a Realm start from the map, a run's later stages and end.
+- Limits: a DSi run counts as Sea of Trees (area 0) for its boss slot and progress, so clearing one would raise Sea of
+  Trees' record; always unlocked; English names only; no door screen.
+
+## Step 129: the DSi's door screen (2026-12-11)
+
+- DSi (state machine around ARM9 `0x0202AF70`, struct `0x021349A0`): +2 the door (0 left, 1 middle, 2 right), +3 the number
+  of open doors (1-3, from the byte at game state +0x90, two bits per new area). Left/Right move, A enters, B goes back. With
+  one door the Links walk straight in; with two the choice is left or right. Door to run (`0x0202B4E4`): left the first
+  (123, normal), middle the third (125, NES), right the second (124, Link's Awakening). Step 128 had the order 0, 1, 2.
+- Graphics: gfx groups 41 (Realm) and 40 (Hero's Trial), palette groups 53 and 52: `zeldat` BG tiles 500/498, tilemaps
+  491, 492, 501/499, palettes 68/67 and 66 (objects), doors 495 with 496/497 over it, `zeldat_us_en` 15 (banner), 16 (ring).
+  Door sprites found by matching them against a melonDS screenshot: all at 1.0 (32 x 32, palettes 4 gold, 2, 3 silver).
+- Port: the door screen is a state of the game's own menu (byte `0x02016D69`, `sub_080304FC`), so every instance follows
+  player 1's keys; the host draws it over the map from pictures built at load (`lv_doors`, cut to 240x160: 8 columns off each side, the bottom 32 rows). A centred crop (16 rows
+  off the top and bottom, banner kept at the top) was tried; the user prefers this one, and it may change (2026-12-11).
+- Checked on the PC: open, move, back, enter, both areas, stages 124 and 133 from the right door; `make compare` OK.
+- Missing against the DSi: the Links and their walk in, B/A buttons, the wings by the middle door, the DSi's arrows, the
+  opening door; all three doors are always open. Not run on the Switch.
+
+## Step 130: runs of three stages, no boss (2026-12-11)
+
+- User: the DSi's new areas may have no boss. Confirmed in the ARM9 code: the advance function (`0x02049454`, the DSi's
+  `sub_08039D64`) adds one to the stage count for areas 5 and 6 and ends the run at 3, without ever calling the boss flag
+  (`0x020493E0`, `unk4 % 3 == 2 -> 129`, which the GBA applies to every area). The post-stage code (`0x0204884C`) then
+  records the run (`0x02048CB8`: the area's door count is raised to the cleared door's number + 1, all three cleared sets a
+  flag on every player) and goes to the result state.
+- Port (`src/fs_game.c`): `ps2_dsi_run_on` (host hook) makes `sub_08039CD4` leave `unk5` at 0 and `sub_08039D64` return 1 when
+  `unk4` reaches 3. Without this the third stage would have been played as a GBA boss stage (boss flag: no stage song, no
+  opening objects).
+- Checked on the PC with a temporary flag in ROM space that put the stage clear sequence on at chosen frames: door left,
+  stages 123, 126, 129 loaded in turn, `unk4` 1, 2, 3, `unk5` 0 throughout, then the result states (4, 7) and the stage
+  select again (5). The temporary code is removed. Stage clears were forced, not played.
+- Not done: the DSi's door counts and clear flags (needs the save format; the user will provide a save); the GBA's result
+  screens after a run haven't been looked at for the DSi stages.

@@ -317,8 +317,12 @@ Details and order in `DSi Levels and Resolution.md`.
 
 - [x] A Realm of Memories or Hero's Trial run loads its stages when the game picks them (walkthrough step 127; option and
       Switch text menu).
-- [ ] Clear a run to the end: stages two and three, and what follows the third.
-- [ ] The DSi's two extra spots on the stage select map.
+- [x] A run's stages two and three, and its end after three (no boss; walkthrough step 130; clears forced in the test).
+- [x] The two areas on the stage select, with the DSi's art (walkthrough step 128; PC tested).
+- [x] The DSi's door screen (walkthrough step 129; PC tested; no Links or buttons yet).
+- [ ] Door screen crop: bottom 32 rows for now (user, 2026-12-11); may change, e.g. when the Links are drawn.
+- [ ] A record of its own for the two areas (they count as Sea of Trees now); doors opening with progress. The user will
+      provide a DSi save.
 - [x] Map, tileset and palette formats; all 18 stages render
 - [x] Survey of their objects: no sub-rooms or room code; 7 object kinds not in GBA room lists
 - [x] Load a stage in the port from the user's `fsae.app` (PC host: 127, 130, 135, 136, 138 run; Step 108)

@@ -718,12 +718,14 @@ static void reach_report(void)
                !sReach[i].seen ? " (no Link)" : sReach[i].x1 - sReach[i].x0 + sReach[i].y1 - sReach[i].y0 < 24 ? "  <- barely moved" : "");
 }
 
+static void lv_overlay(void);  // dsi_level.h
 static void draw(int i)  // the running memory is player i's: its screen, its keys for the next frame
 {
     struct Gba *own = &sGba[i];
     double t = now();
     render();
     sRenderTime += now() - t;
+    lv_overlay();
 #ifdef __SWITCH__
     nx_keep(i);
 #endif
@@ -977,6 +979,9 @@ int main(int argc, char **argv)
             const char *path = strchr(v, ':');
             if (!path || !lv_run(path + 1, atoi(v)))
                 return fprintf(stderr, "no DSi run from %s\n", v), 1;
+        } else if (!strcmp(o, "--dsi-map")) {  // fsae.app
+            if (!lv_map(v))
+                return fprintf(stderr, "no DSi map from %s\n", v), 1;
         } else if (!strcmp(o, "--dsi")) {
             if (!dsi_load(v))
                 return fprintf(stderr, "no DSi sound data in %s\n", v), 1;

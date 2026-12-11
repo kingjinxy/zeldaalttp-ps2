@@ -1,9 +1,9 @@
 // The Anniversary Edition's new stages (123-140), read from the user's own fsae.app and rewritten at load time as GBA
 // data in the unused ROM space past 8 MB (docs/DSi Levels and Resolution.md; addresses as tools/dsi_zelmap.py).
-// Included by boot.c. Two ways in: a run (--dsi-run, the Switch's menu), where the game's stage picker gets stage
-// s, s+3, s+6 for its three picks (the DSi's rule; s = 123-125 Realm of Memories, 132-134 Hero's Trial), or one stage
-// forced in place of every ordinary one (--dsi-level, for testing).
-// shortcut: no tileset animation, chosen by option or text menu only; the DSi's world map, later.
+// Included by boot.c. A run takes the game's stage picker's three picks as stages s, s+3, s+6 (the DSi's rule;
+// s = 123-125 Realm of Memories, 132-134 Hero's Trial), chosen on the stage select (lv_map: always on the Switch,
+// --dsi-map on the PC) or forced by --dsi-run. --dsi-level puts one stage in place of every ordinary one, for testing.
+// shortcut: no tileset animation.
 #define LV_ARM9 0x02004000u
 #define LV_SLOT 1  // the GBA tileset and stage map table entries that are repointed
 
@@ -227,6 +227,7 @@ static void lv_type_table(u32 gba, u32 entry, u32 size)  // size: the GBA table'
 }
 
 static int sLvRun;  // a run's first stage, 0: none
+static int sLvForced, sLvMap;  // --dsi-level; the two areas are on the stage select
 
 static int lv_open(const char *path)  // fsae.app, kept
 {
@@ -302,9 +303,181 @@ void gs_hook_ps2_dsi_stage(u32 e)
     gCpu.r[0] = 0;
     if (sLvRun && !R8(0x03006C82))
         gCpu.r[0] = lv_pick(sLvRun + 3 * (R8(0x03006C84) % 3));
-    else if (sLvRun)
+    else if (sLvApp && !sLvForced)
         lv_pick(0);
     gCpu.r[15] = gCpu.r[14];
+}
+
+// r0 = 1 while a Realm of Memories or Hero's Trial run is on (src/fs_game.c: no boss, three stages)
+void gs_hook_ps2_dsi_run_on(u32 e)
+{
+    (void)e;
+    gCpu.r[0] = sLvRun != 0;
+    gCpu.r[15] = gCpu.r[14];
+}
+
+// The stage select (src/rom2a.c): the user chose entry sel | door << 8; 5 and 6 are the DSi's areas, with the left,
+// middle or right door.
+void gs_hook_ps2_dsi_run(u32 e)
+{
+    static const u8 run[4] = { 0, 2, 1 };  // as the DSi (ARM9 0x0202B4E4): the middle door is its third run
+    u32 sel = gCpu.r[0] & 0xFF, door = run[gCpu.r[0] >> 8 & 3];
+    (void)e;
+    if (sLvMap)
+        sLvRun = sel == 5 ? 123 + door : sel == 6 ? 132 + door : 0;
+    gCpu.r[15] = gCpu.r[14];
+}
+
+// The DSi's "Choose a Door" screen (its graphics group 41 for the Realm of Memories, 40 for Hero's Trial), cut from
+// 256x192 to the GBA's 240x160: 8 columns off each side and the bottom 32 rows. Put together once, as pictures.
+// The crop may change (user, 2026-12-11: this one over a centred one, 16 rows top and bottom, for now); the Links, once
+// drawn, stand near the bottom edge.
+// shortcut: no Links, no B/A buttons, no wings by the middle door, arrows drawn plainly; all three doors always open
+static u32 sLvDoor[2][160 * 240], sLvRing[4][32 * 32];  // 0: transparent
+
+static u32 lv_colour(const u8 *clr, int i)
+{
+    u32 c = clr[2 * i] | clr[2 * i + 1] << 8;
+    return 0xFF000000u | (c & 31) << 3 | (c >> 5 & 31) << 11 | (c >> 10 & 31) << 19;
+}
+
+// a 4bpp sprite of 32x32 (1D tiles) at (x, y) of a 240x160 picture, or of a 32x32 one
+static void lv_sprite(u32 *to, int w, int h, const u8 *tiles, const u8 *clr, int x, int y)
+{
+    int i, j;
+    for (j = 0; j < 32; j++)
+        for (i = 0; i < 32; i++) {
+            int v = tiles[((j & ~7) * 4 + (i & ~7)) * 4 + (j & 7) * 4 + (i & 7) / 2] >> (i & 1) * 4 & 15;
+            if (v && x + i >= 0 && x + i < w && y + j >= 0 && y + j < h)
+                to[(y + j) * w + x + i] = lv_colour(clr, v);
+        }
+}
+
+static void lv_get(u32 file, u32 entry, u8 *to, u32 max, u32 size)
+{
+    if (lv_entry(file, entry, to, max) < size)
+        die("fsae.app: door screen entry %u too short", entry);
+}
+
+static void lv_doors(void)
+{
+    static const struct { u16 tiles, map, clr, doors; } area[2] = { { 500, 501, 68, 496 }, { 498, 499, 67, 497 } };
+    static const struct { u8 sprite, clr, x, y; } door[7] = {  // OBJ palettes: gold, pale, silver
+        { 0, 4, 80, 57 }, { 1, 4, 80, 89 }, { 4, 2, 112, 25 }, { 5, 2, 112, 57 }, { 6, 2, 112, 89 }, { 2, 3, 144, 57 },
+        { 3, 3, 144, 89 },
+    };
+    static u8 tiles[0x8000], map[0x800], bgPal[0x200], objPal[0x200], doors[0x2000], banner[0xC00], ring[0x1800];
+    int a, i, k, x, y;
+    lv_get(20, 66, objPal, sizeof objPal, 0x200);
+    lv_get(21, 15, banner, sizeof banner, 0xC00);
+    lv_get(21, 16, ring, sizeof ring, 0x800);
+    for (a = 0; a < 2; a++) {
+        lv_get(20, area[a].tiles, tiles, sizeof tiles, 0x8000);
+        lv_get(20, area[a].clr, bgPal, sizeof bgPal, 0x200);
+        for (x = 0; x < 240 * 160; x++)
+            sLvDoor[a][x] = lv_colour(bgPal, 0);  // the backdrop
+        for (k = 0; k < 3; k++) {  // back to front
+            lv_get(20, k == 0 ? 491 : k == 1 ? 492 : area[a].map, map, sizeof map, 0x600);
+            for (y = 0; y < 160; y++)
+                for (x = 0; x < 240; x++) {
+                    u32 e = map[2 * (32 * (y / 8) + (x + 8) / 8)] | map[2 * (32 * (y / 8) + (x + 8) / 8) + 1] << 8;
+                    int px = (x + 8) % 8 ^ (e & 0x400 ? 7 : 0), py = y % 8 ^ (e & 0x800 ? 7 : 0),
+                        v = tiles[(e & 1023) * 32 + py * 4 + px / 2] >> (px & 1) * 4 & 15;
+                    if (v)
+                        sLvDoor[a][240 * y + x] = lv_colour(bgPal, 16 * (e >> 12) + v);
+                }
+        }
+        // the closed doors: 495's, with the area's own over its first half
+        lv_get(20, 495, doors, sizeof doors, 0x2000);
+        lv_get(20, area[a].doors, doors, sizeof doors, 0x1000);
+        for (i = 0; i < 7; i++)
+            lv_sprite(sLvDoor[a], 240, 160, doors + 512 * door[i].sprite, objPal + 32 * door[i].clr, door[i].x - 8, door[i].y);
+        for (i = 0; i < 6; i++)  // "Choose a Door"
+            lv_sprite(sLvDoor[a], 240, i == 5 ? 16 : 160, banner + 512 * i, objPal + 32 * 15, 32 + 32 * i, 0);
+    }
+    for (i = 0; i < 4; i++)  // the cursor's ring, four frames
+        lv_sprite(sLvRing[i], 32, 32, ring + 512 * i, objPal, 0, 0);
+}
+
+// Over a player's picture while the stage select's door screen is open
+static void lv_overlay(void)
+{
+    static const u8 cx[3] = { 88, 120, 152 }, cy[3] = { 74, 43, 74 };  // the doors' emblems
+    int sel, door, area, i, x, y, frame;
+    sel = R8(0x02016D68), door = R8(0x02016D69) - 1;
+    if (!sLvMap || R8(0x03006D10) != 5 || (R8(0x03005050) != 4 && R8(0x03005050) != 5) || sel < 5 || sel > 6 ||
+        door < 0 || door > 2)
+        return;
+    area = sel - 5;
+    frame = sFrame / 8 & 3;
+    for (y = 0; y < 160; y++)
+        memcpy(&G->pixels[256 * y], &sLvDoor[area][240 * y], 240 * 4);
+    int x0 = 32, x1 = 0, y0 = 32, y1 = 0;  // the ring doesn't fill its sprite: centre what it draws
+    for (y = 0; y < 32; y++)
+        for (x = 0; x < 32; x++)
+            if (sLvRing[frame][32 * y + x]) {
+                x0 = x < x0 ? x : x0, x1 = x > x1 ? x : x1;
+                y0 = y < y0 ? y : y0, y1 = y > y1 ? y : y1;
+            }
+    for (y = y0; y <= y1; y++)
+        for (x = x0; x <= x1; x++)
+            if (sLvRing[frame][32 * y + x])
+                G->pixels[256 * (cy[door] + y - (y0 + y1) / 2) + cx[door] + x - (x0 + x1) / 2] = sLvRing[frame][32 * y + x];
+    for (i = 0; i < 7; i++)  // arrows either side
+        for (y = -i / 2 - 0; y <= i / 2; y++) {
+            G->pixels[256 * (cy[door] + y) + cx[door] - 23 + i] = 0xFFF8F850u;
+            G->pixels[256 * (cy[door] + y) + cx[door] + 22 - i] = 0xFFF8F850u;
+        }
+}
+
+// The DSi's world map on the stage select: its tiles, the layer with the Triforce and Hero's Trial's tower (both
+// unlocked), its palette, Sea of Trees' sprites and the two areas' names (zeldat 447, 453, 51, 462; zeldat_us_en 8, 9),
+// over the GBA's.
+// shortcut: always unlocked; the banners are English whatever the game's language
+static void lv_doors(void);
+
+static int lv_map(const char *path)
+{
+    static const struct { u32 dst, entry, size; } to[3] = {
+        { 0x06000000, 447, 0x8000 }, { 0x0600F000, 453, 0x800 }, { 0x0201B590, 462, 10752 },
+    };
+    static u8 buf[0x8000];
+    u32 g, w, src, at, block[3], i, n, found = 0;
+    if (!lv_open(path))
+        return 0;
+    memcpy(&g, rom + 0x4297F8 + 4 * 20, 4);  // gfx group 20: {source offset | flags << 24, destination, size}
+    do {
+        u32 dst;
+        memcpy(&w, rom + (g & 0xFFFFFF), 4);
+        memcpy(&dst, rom + (g & 0xFFFFFF) + 4, 4);
+        // tiles, the third tilemap, and Sea of Trees' sprites (redrawn around the new landmarks)
+        for (i = 0; i < 3 && dst != to[i].dst; i++)
+            ;
+        if (i < 3) {
+            n = lv_entry(20, to[i].entry, buf, sizeof buf);
+            if (n != to[i].size)
+                die("fsae.app: map graphics of %u bytes", n);
+            at = lv_alloc(buf, n);
+            src = (at - 0x0844DD74) | (w & 0xFF000000);
+            lv_put(g, src, 4);
+            lv_put(g + 8, n, 4);  // a plain copy (bit 31 would mean LZ77)
+            found++;
+        }
+        g += 12;
+    } while (w >> 31);
+    if (found != 3 || lv_entry(20, 51, buf, sizeof buf) != 512)
+        die("DSi stage: the stage select isn't where expected (%u)", found);
+    memcpy(rom + 0x44DD74 + 0x1DC0, buf, 512);  // palette group 15's background palettes
+    block[0] = 1;
+    for (i = 0; i < 2; i++) {
+        if (lv_entry(21, 8 + i, buf, sizeof buf) != 0x800)
+            die("fsae.app: area name %u of the wrong size", i);
+        block[1 + i] = lv_alloc(buf, 0x800);
+    }
+    memcpy(rom + 0x7E1000, block, sizeof block);
+    lv_doors();
+    sLvMap = 1;
+    return 1;
 }
 
 static int lv_run(const char *path, int stage)  // stage: 123-125 or 132-134
@@ -320,6 +493,7 @@ static int lv_load(const char *path, int stage)  // one stage in place of every 
     u32 entry, descAt, i, k, pool, count;
     if (stage < 123 || stage > 140 || !lv_open(path) || !(entry = lv_pick(stage)))
         return 0;
+    sLvForced = 1;
     memcpy(&descAt, rom + (entry & 0xFFFFFF), 4);
     for (k = 0; k < 4; k++) {  // every stage of the four ordinary pools (gUnknown_0842B8A8, counts 0842B8C0)
         memcpy(&pool, rom + 0x42B8A8 + 4 * k, 4);

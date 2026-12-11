@@ -1237,8 +1237,19 @@ u8 sub_08039AA0(u8 a0)
 }
 
 
+#ifdef PLATFORM_SWITCH
+u32 ps2_dsi_run_on(void);  // the host's (tools/switch/dsi_level.h): a Realm of Memories or Hero's Trial run is on
+#endif
+
 u32 sub_08039CD4(void)
 {
+#ifdef PLATFORM_SWITCH
+    if (ps2_dsi_run_on())  // no boss in the DSi's areas: the third stage is an ordinary one
+    {
+        gUnknown_03006C80.unk5 = 0;
+        return 0;
+    }
+#endif
     gUnknown_03006C80.unk5 = (u8)(gUnknown_03006C80.unk4 % 3) == 2 ? 129 : 0;
     return gUnknown_03006C80.unk5;
 }
@@ -1286,6 +1297,10 @@ u32 sub_08039D64(void)
     else
     {
         BITU8_AT(&gUnknown_03006C80, 4)++;
+#ifdef PLATFORM_SWITCH
+        if (ps2_dsi_run_on() && gUnknown_03006C80.unk4 >= 3)  // as the DSi (ARM9 0x02049454): three stages end the run
+            return 1;
+#endif
         switch (gUnknown_03006C80.unk3)
         {
         case 0:
@@ -12845,10 +12860,25 @@ void sub_0805DD04(struct Entity *this)
     if (this->unk16 != gUnknown_02016D60_fs.unk8)
     {
         this->unk16 = gUnknown_02016D60_fs.unk8;
+#ifdef PLATFORM_SWITCH
+        if (gUnknown_02016D60_fs.unk8 >= 5)  // the DSi areas: the Triforce and the tower (map coordinates)
+        {
+            u16 pos[2];
+
+            pos[0] = gUnknown_02016D60_fs.unk8 == 5 ? 136 : 232;
+            pos[1] = 102;
+            sub_0803D7E8(this, pos, 15);
+        }
+        else
+#endif
         sub_0803D7E8(this, gUnknown_08429278[gUnknown_02016D60_fs.unk8], 15);
         this->unk58->unk1C_0 = 0;
     }
-    if (sub_0803D8AC(this) && gUnknown_02016D60_fs.unk8 != 0 && gUnknown_02016D60_fs.unk8 != 4)
+    if (sub_0803D8AC(this) && gUnknown_02016D60_fs.unk8 != 0 && gUnknown_02016D60_fs.unk8 != 4
+#ifdef PLATFORM_SWITCH
+        && gUnknown_02016D60_fs.unk8 < 5  // no players' medals for the DSi areas
+#endif
+        )
         this->unk58->unk1C_0 = 1;
 }
 

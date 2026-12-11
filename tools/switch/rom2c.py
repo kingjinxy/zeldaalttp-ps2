@@ -48,7 +48,7 @@ fn = {o: "f_%08X" % (BASE + o) for o in starts}  # unique names (the ELF has rep
 gsnames = set(fn.values())
 g.RAM_CODE_CHECK = False
 HOOKS = ["hook_ps2_as_player", "hook_ps2_as_player_end", "hook_ps2_port_keys",
-         "hook_ps2_dsi_stage"]  # boot.c
+         "hook_ps2_dsi_stage", "hook_ps2_dsi_run", "hook_ps2_dsi_run_on"]  # boot.c
 gsnames |= set(HOOKS)
 
 
