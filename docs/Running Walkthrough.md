@@ -2533,3 +2533,32 @@ kinds.
   BizHawk movie: the `LogKey` layout is read generically and printed to stderr, to compare with the movie.
 - Known limit: no timing correction (DSi 59.83 Hz, its own loads and random numbers against the host's path into a stage), so a
   replay holds in step only near its anchor frame (`--offset`). State comparison would need DSi memory dumps per frame.
+
+## Step 126: the DSi stage select, all areas unlocked (2026-12-11)
+
+- The DSi's "CHOOSE A STAGE" screen is a world map (user confirmed). Path in melonDS: Begin, a file, Start, Single player,
+  partner color. A fresh file shows Chambers of Insight, Sea of Trees, Talus Cave, Death Mountain.
+- Game state at `0x0212C7A8` (the DSi's `gUnknown_03006C80`: [0] players, [1] area), profiles at +0x28 + 8i; byte +5 of a
+  profile is the progress, 2 bits per area, as the GBA's. `0x02048EE4` is the DSi's `sub_080397F0`; the map's setup is near
+  `0x02078980`, and flag tests on the profile's first word at `0x0206F270` and `0x02082274`.
+- Unlock by writing melonDS's process memory at the partner color screen: first word = 0xFFFFFFFF, byte 5 = 0xFF, both
+  players. All of Vaati's Palace, Hero's Trial and Realm of Memories (a Triforce in the middle) then appear. Progress alone
+  gives only Vaati's Palace. Which flag bit unlocks which new area isn't worked out.
+
+## Step 127: DSi runs through the game's stage picker (2026-12-11)
+
+- DSi picker (ARM9 near `0x0204DE28`; read, not traced): Realm of Memories is area 5, Hero's Trial area 6, each with its own
+  pool (`0x02103DD4`, `0x02103E1C`). The run starts at pool index 0, 1 or 2 and adds 3 for each later stage, so the three
+  slots beside the map cursor are three choices of a three-stage run, not three stages (corrects an earlier reading).
+  Realm: 123/126/129 (normal look), 124/127/130 (Link's Awakening), 125/128/131 (NES). Hero's Trial: 132-134 start.
+  The boss table (`0x02103D48`) has entries for areas 0-3 only.
+- GBA side: `gUnknown_03006C80.unk4` counts stages cleared; every third pick (`unk4 % 3 == 2`) is the boss.
+- Port: `sub_080133D0` asks a host hook (`ps2_dsi_stage`) before `sub_080132B0`; the hook returns the run's stage
+  `s + 3 * (unk4 % 3)` outside the special modes (`unk2`, e.g. the room before the first stage). `dsi_level.h` loads each
+  stage once and can put the GBA's tables, type tables and Link sheets back.
+- Options: host `--dsi-run STAGE:fsae.app` (123-125, 132-134); Switch text menu L/R now picks one of the six runs.
+  `--dsi-level` still forces one stage.
+- Checked on the PC: `make compare` OK; all three stages of a run load, are put back and reloaded; with a temporary edit that
+  skipped the `unk2` test, 132 and 123 started and played through the picker. A run without the option is unaffected.
+- Not checked: a real stage clear (second and third stage, end of run), the way in through a red warp, the Switch build on
+  the console. The third stage takes the boss's place; how the DSi ends these runs isn't known.

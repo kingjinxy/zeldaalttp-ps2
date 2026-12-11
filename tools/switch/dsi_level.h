@@ -1,7 +1,9 @@
-// A test option: one of the Anniversary Edition's new stages (123-140) in place of every ordinary stage and the room before the first, read from the
-// user's own fsae.app and rewritten at load time as GBA data in the unused ROM space past 8 MB (docs/DSi Levels and
-// Resolution.md; addresses as tools/dsi_zelmap.py). Included by boot.c.
-// shortcut: no tileset animation, forced by option only; for menus and progression, later.
+// The Anniversary Edition's new stages (123-140), read from the user's own fsae.app and rewritten at load time as GBA
+// data in the unused ROM space past 8 MB (docs/DSi Levels and Resolution.md; addresses as tools/dsi_zelmap.py).
+// Included by boot.c. Two ways in: a run (--dsi-run, the Switch's menu), where the game's stage picker gets stage
+// s, s+3, s+6 for its three picks (the DSi's rule; s = 123-125 Realm of Memories, 132-134 Hero's Trial), or one stage
+// forced in place of every ordinary one (--dsi-level, for testing).
+// shortcut: no tileset animation, chosen by option or text menu only; the DSi's world map, later.
 #define LV_ARM9 0x02004000u
 #define LV_SLOT 1  // the GBA tileset and stage map table entries that are repointed
 
@@ -95,20 +97,28 @@ static void lv_theme_palettes(u32 *list, int *count, int theme)
 }
 
 // Link's three sprite sheets: the themed ones are the same size and use the same frame tables, so they are copied over
-// the GBA's (gUnknown_0844DD74 + 0x4960, 0x1D780, 0x306E0)
+// the GBA's (gUnknown_0844DD74 + 0x4960, 0x1D780, 0x306E0). Theme 0 puts the GBA's back.
 static void lv_theme_sheets(int theme)
 {
     static const u32 at[3] = { 0x4526D4, 0x46B4F4, 0x47E454 }, size[3] = { 101920, 77664, 67680 };
-    static u8 buf[101920];
-    u32 i;
-    for (i = 0; i < 3; i++) {
-        // the GBA's first sheet is the DSi's normal one exactly: a check that the sheets are where expected
-        if (!i && (lv_entry(20, 147, buf, sizeof buf) != size[0] || memcmp(buf, rom + at[0], size[0])))
-            die("DSi stage: Link's graphics aren't at %08x", 0x08000000 + at[0]);
-        if (lv_entry(20, (theme == 1 ? 640 : 648) + i, buf, sizeof buf) != size[i])
+    static u8 buf[101920], gba[101920 + 77664 + 67680];
+    static int saved, now;
+    u32 i, o;
+    if (theme == now)
+        return;
+    for (i = o = 0; i < 3; o += size[i++]) {
+        if (!saved) {
+            // the GBA's first sheet is the DSi's normal one exactly: a check that the sheets are where expected
+            if (!i && (lv_entry(20, 147, buf, sizeof buf) != size[0] || memcmp(buf, rom + at[0], size[0])))
+                die("DSi stage: Link's graphics aren't at %08x", 0x08000000 + at[0]);
+            memcpy(gba + o, rom + at[i], size[i]);
+        }
+        if (theme && lv_entry(20, (theme == 1 ? 640 : 648) + i, buf, sizeof buf) != size[i])
             die("fsae.app: themed sheet %u of the wrong size", i);
-        memcpy(rom + at[i], buf, size[i]);
+        memcpy(rom + at[i], theme ? buf : gba + o, size[i]);
     }
+    saved = 1;
+    now = theme;
 }
 
 // A DSi list of {entry word A | bit 31 = more, destination, size word}, as a GBA one
@@ -187,10 +197,14 @@ static u32 lv_stage(u32 d)
 // What each metatile type is: the Anniversary Edition's two tables are longer than the GBA's and differ inside it, so
 // every ROM word naming a GBA table is pointed at the DSi's. zeldat.bin entry 639: collision (u8, for
 // gUnknown_0814AB24); entry 638: floor behaviour (u16, for gUnknown_08147900 + 0x1C), renumbered to the GBA's behaviours.
+static struct { u32 at, gba, dsi; } sLvPatch[32];
+static int sLvPatches;
+
 static void lv_type_table(u32 gba, u32 entry, u32 size)  // size: the GBA table's
 {
     static u8 buf[0x4000];
-    u32 n = lv_entry(20, entry, buf, sizeof buf), at, i, v, found = 0;
+    u32 n = lv_entry(20, entry, buf, sizeof buf), at, i, v;
+    int first = sLvPatches;
     if (n < size)
         die("fsae.app: type table of %u bytes", n);
     if (entry == 638)  // the DSi's behaviour numbers: a new one at 18, every GBA number from 18 up one higher; back to the GBA's
@@ -202,44 +216,111 @@ static void lv_type_table(u32 gba, u32 entry, u32 size)  // size: the GBA table'
     at = lv_alloc(buf, n);
     for (i = 0; i < 0x800000; i += 4) {
         memcpy(&v, rom + i, 4);
-        if (v == gba)
-            memcpy(rom + i, &at, 4), found++;
+        if (v == gba) {
+            if (sLvPatches == sizeof sLvPatch / sizeof sLvPatch[0])
+                die("DSi stage: too many readers of the type table at %08x", gba);
+            sLvPatch[sLvPatches].at = i, sLvPatch[sLvPatches].gba = gba, sLvPatch[sLvPatches++].dsi = at;
+        }
     }
-    if (!found)
+    if (sLvPatches == first)
         die("DSi stage: nothing reads the table at %08x", gba);
 }
 
-static int lv_load(const char *path, int stage)
+static int sLvRun;  // a run's first stage, 0: none
+
+static int lv_open(const char *path)  // fsae.app, kept
 {
     FILE *f = fopen(path, "rb");
     u8 *app;
-    u32 d, i, k, pool, count, descAt, tileset;
-    int theme;
     long n;
-    if (!f || fseek(f, 0, SEEK_END) || (n = ftell(f)) <= 0x4000 || n > (64 << 20) || !(app = malloc(n)))
+    if (!f)
         return 0;
+    if (fseek(f, 0, SEEK_END) || (n = ftell(f)) <= 0x4000 || n > (64 << 20) || !(app = malloc(n))) {
+        fclose(f);
+        return 0;
+    }
     rewind(f);
     sLvAppSize = fread(app, 1, n, f);
     sLvApp = app;
     fclose(f);
-    if (stage < 123 || stage > 140 || sLvAppSize != (u32)n || memcmp(app + 12, "KQ9E", 4))
-        return 0;
-    d = lv_a9(0x02103DD4 + 8 * (stage - 123), 4);  // the new stages' pool: {descriptor, flags}
-    if (lv_a9(d, 1) != (u32)stage || lv_a9(d + 2, 1))
-        return 0;  // not this edition, or it has sub-room slots
-    descAt = lv_stage(d);
-    tileset = lv_a9(d + 1, 1);  // the DSi picks the look by tileset
-    theme = tileset == 7 || tileset == 9 ? 1 : tileset == 8 ? 2 : 0;
-    if (theme)
-        lv_theme_sheets(theme);
+    return sLvAppSize == (u32)n && !memcmp(app + 12, "KQ9E", 4);
+}
+
+// Puts stage 123-140 in the GBA's tables, or with 0 puts the GBA's own back. Returns the stage's {descriptor, flags}
+// pool entry; 0 for stage 0 or a stage that can't be used.
+static u32 lv_pick(int stage)
+{
+    static struct { u32 entry, maps, tiles; int theme; } done[18];
+    static u32 gba[3];
+    static const u32 slot[3] = { 0x08146090 + 4 * LV_SLOT, 0x08146078 + 4 * LV_SLOT, 0x08146060 + 4 * LV_SLOT };
+    static int saved;
+    int i, k = stage - 123;
+    if (!saved)
+        for (i = 0; i < 3; i++)
+            memcpy(&gba[i], rom + (slot[i] & 0xFFFFFF), 4);
+    saved = 1;
+    if (k >= 0 && k < 18 && !done[k].entry) {  // the first time: copy it in
+        u32 d = lv_a9(0x02103DD4 + 8 * k, 4), descAt, tileset, e[2];  // the new stages' pool: {descriptor, flags}
+        int theme;
+        if (lv_a9(d, 1) != (u32)stage || lv_a9(d + 2, 1))
+            return 0;  // not this edition, or it has sub-room slots
+        descAt = lv_stage(d);
+        tileset = lv_a9(d + 1, 1);  // the DSi picks the look by tileset
+        theme = tileset == 7 || tileset == 9 ? 1 : tileset == 8 ? 2 : 0;
+        done[k].theme = theme;
+        done[k].maps = lv_mapdefs(lv_a9(0x020D7660 + 4 * lv_a9(d, 1), 4), theme);
+        done[k].tiles = lv_mapdefs(lv_a9(0x020D70F0 + 4 * tileset, 4), 0);
+        lv_put(descAt, LV_SLOT | LV_SLOT << 8, 2);
+        e[0] = descAt, e[1] = 0;
+        done[k].entry = lv_alloc((const u8 *)e, 8);
+        fprintf(stderr, "DSi stage %d loaded (%u bytes)\n", stage, sLvEnd - 0x08800000);
+    }
+    if (k < 0 || k >= 18)
+        stage = 0;
+    if (stage && !sLvPatches) {
+        lv_type_table(0x0814AB24, 639, 6404);
+        lv_type_table(0x0814791C, 638, 2 * 6404);
+    }
+    for (i = 0; i < sLvPatches; i++)
+        memcpy(rom + sLvPatch[i].at, stage ? &sLvPatch[i].dsi : &sLvPatch[i].gba, 4);
+    lv_put(slot[0], stage ? done[k].maps : gba[0], 4);
+    lv_put(slot[1], stage ? done[k].tiles : gba[1], 4);
+    lv_put(slot[2], stage ? 0 : gba[2], 4);  // no tileset animation
+    if (stage || sLvApp)
+        lv_theme_sheets(stage ? done[k].theme : 0);
     dsi_stage_stream(stage);
-    lv_type_table(0x0814AB24, 639, 6404);
-    lv_type_table(0x0814791C, 638, 2 * 6404);
-    // the stage map list and the tileset list take over entry LV_SLOT of the GBA's tables
-    lv_put(0x08146090 + 4 * LV_SLOT, lv_mapdefs(lv_a9(0x020D7660 + 4 * lv_a9(d, 1), 4), theme), 4);
-    lv_put(0x08146078 + 4 * LV_SLOT, lv_mapdefs(lv_a9(0x020D70F0 + 4 * tileset, 4), 0), 4);
-    lv_put(0x08146060 + 4 * LV_SLOT, 0, 4);  // no tileset animation
-    lv_put(descAt, LV_SLOT | LV_SLOT << 8, 2);
+    return stage ? done[k].entry : 0;
+}
+
+// The port's hook in sub_080133D0 (src/file_select.c), before the game's own stage picker: r0 = the pool entry of the
+// run's next stage, or 0 for the picker's choice (no run, or the special modes, gUnknown_03006C80.unk2).
+// shortcut: the run's third stage comes where the GBA's boss does (the DSi's new areas have no boss table entry); how
+// the DSi ends a run isn't checked.
+void gs_hook_ps2_dsi_stage(u32 e)
+{
+    (void)e;
+    gCpu.r[0] = 0;
+    if (sLvRun && !R8(0x03006C82))
+        gCpu.r[0] = lv_pick(sLvRun + 3 * (R8(0x03006C84) % 3));
+    else if (sLvRun)
+        lv_pick(0);
+    gCpu.r[15] = gCpu.r[14];
+}
+
+static int lv_run(const char *path, int stage)  // stage: 123-125 or 132-134
+{
+    if (!((stage >= 123 && stage <= 125) || (stage >= 132 && stage <= 134)) || !lv_open(path))
+        return 0;
+    sLvRun = stage;
+    return 1;
+}
+
+static int lv_load(const char *path, int stage)  // one stage in place of every ordinary one
+{
+    u32 entry, descAt, i, k, pool, count;
+    if (stage < 123 || stage > 140 || !lv_open(path) || !(entry = lv_pick(stage)))
+        return 0;
+    memcpy(&descAt, rom + (entry & 0xFFFFFF), 4);
     for (k = 0; k < 4; k++) {  // every stage of the four ordinary pools (gUnknown_0842B8A8, counts 0842B8C0)
         memcpy(&pool, rom + 0x42B8A8 + 4 * k, 4);
         count = rom[0x42B8C0 + 2 * k] | rom[0x42B8C1 + 2 * k] << 8;
@@ -248,7 +329,5 @@ static int lv_load(const char *path, int stage)
     }
     memcpy(&pool, rom + 0x42B8A8 + 4 * 5, 4);  // and the room before the first stage (pool 5, entry 0)
     lv_put(pool, descAt, 4);
-    free(app);
-    fprintf(stderr, "DSi stage %d loaded (%u bytes)\n", stage, sLvEnd - 0x08800000);
     return 1;
 }

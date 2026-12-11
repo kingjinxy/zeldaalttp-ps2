@@ -314,6 +314,11 @@ and stale tiles, because the game streams only a 256x192 window of the room. Wha
 
 ## DSi levels (FSAE user priority 1; surveyed 2026-12-04, walkthrough Step 107)
 Details and order in `DSi Levels and Resolution.md`.
+
+- [x] A Realm of Memories or Hero's Trial run loads its stages when the game picks them (walkthrough step 127; option and
+      Switch text menu).
+- [ ] Clear a run to the end: stages two and three, and what follows the third.
+- [ ] The DSi's two extra spots on the stage select map.
 - [x] Map, tileset and palette formats; all 18 stages render
 - [x] Survey of their objects: no sub-rooms or room code; 7 object kinds not in GBA room lists
 - [x] Load a stage in the port from the user's `fsae.app` (PC host: 127, 130, 135, 136, 138 run; Step 108)

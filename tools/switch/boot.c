@@ -973,6 +973,10 @@ int main(int argc, char **argv)
             const char *path = strchr(v, ':');
             if (!path || !lv_load(path + 1, atoi(v)))
                 return fprintf(stderr, "no DSi stage from %s\n", v), 1;
+        } else if (!strcmp(o, "--dsi-run")) {  // first STAGE:fsae.app
+            const char *path = strchr(v, ':');
+            if (!path || !lv_run(path + 1, atoi(v)))
+                return fprintf(stderr, "no DSi run from %s\n", v), 1;
         } else if (!strcmp(o, "--dsi")) {
             if (!dsi_load(v))
                 return fprintf(stderr, "no DSi sound data in %s\n", v), 1;

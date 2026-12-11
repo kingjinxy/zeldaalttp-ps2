@@ -984,11 +984,26 @@ void sub_08015F74(u16);
 void sub_080131FC(const u8 *, u32);
 void sub_0801303C(const u8 *, const u8 *, u8);
 
+#ifdef PLATFORM_SWITCH
+struct Area080132B0 *ps2_dsi_stage(void);  // the host's (tools/switch/dsi_level.h): the next stage of a DSi run, or 0
+#endif
+
 void sub_080133D0(void)
 {
+#ifdef PLATFORM_SWITCH
+    struct Area080132B0 *s = ps2_dsi_stage();
+#else
     struct Area080132B0 *s = sub_080132B0();
-    u8 *a = s->unk0;
-    u32 b = s->unk4;
+#endif
+    u8 *a;
+    u32 b;
+
+#ifdef PLATFORM_SWITCH
+    if (!s)
+        s = sub_080132B0();
+#endif
+    a = s->unk0;
+    b = s->unk4;
 
     gUnknown_03006C80.unk2 = a[1] == 4;
     gUnknown_02016330[0] = *(u32 **)(a + 20);
