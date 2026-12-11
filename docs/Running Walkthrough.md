@@ -2616,3 +2616,13 @@ kinds.
   select again (5). The temporary code is removed. Stage clears were forced, not played.
 - Not done: the DSi's door counts and clear flags (needs the save format; the user will provide a save); the GBA's result
   screens after a run haven't been looked at for the DSi stages.
+
+## Step 131: themed item sheet for the Realm of Memories looks (2026-12-11)
+
+- The DSi's graphics remap table (0x020CF904, looked up by 0x02029AB8 with the theme byte) names three entries: 180 (the
+  8 KB item and object tile sheet), 184 and 645 (256-byte palette blocks). 184, 645 and their themed replacements are
+  byte-identical to each other and to the GBA's palettes at 0x49D168, so only 180 needs work: themed 643 (NES) and 651
+  (Link's Awakening). The GBA keeps that sheet raw at ROM 0x49AC28 with the same tile layout (compared side by side).
+- `lv_theme_sheets` in `dsi_level.h` now swaps that sheet along with Link's three, and puts the GBA's back.
+- Checked on the PC: `make compare` OK; stage 124 loads and the sheet in ROM differs from the GBA's. The first screens show
+  no difference (hearts, rupees and keys appear only as drops), so it isn't seen on screen yet. Not tested on the Switch.

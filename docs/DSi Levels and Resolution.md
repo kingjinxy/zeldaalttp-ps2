@@ -123,4 +123,4 @@ states left it stuck.
 
 - **Seen in melonDS** (check at 0x020498F4 removed): 124 and 125 show their looks, 123 the normal one.
 - **In the port** (walkthrough Step 114): sheets and sprite palettes. Palette remap table 0x020CFA18, graphics remap
-  table 0x020CF904 (not ported).
+  table 0x020CF904 (the item sheet ported in Step 131; the other two entries are palettes, same in every theme).

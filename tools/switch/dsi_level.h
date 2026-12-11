@@ -81,7 +81,6 @@ static void lv_record(u32 *list, int *count, const u8 *data, u32 n, u32 dst)
 
 // The Realm of Memories looks (docs/DSi Levels and Resolution.md): 1 NES, 2 Link's Awakening, 0 the GBA's own.
 // Palettes: the DSi's sprite palette group 2 with each entry swapped for the theme's: {entry, first sprite palette, count}.
-// shortcut: the themed item and HUD graphics (zeldat 180, 184, 645) aren't loaded
 static void lv_theme_palettes(u32 *list, int *count, int theme)
 {
     static const u8 p[2][3][3] = { { { 79, 0, 16 }, { 77, 0, 5 }, { 72, 7, 4 } },
@@ -96,24 +95,25 @@ static void lv_theme_palettes(u32 *list, int *count, int theme)
     }
 }
 
-// Link's three sprite sheets: the themed ones are the same size and use the same frame tables, so they are copied over
+// Link's three sprite sheets and the item sheet (zeldat 180, themed 643 / 651: hearts, rupees, keys; the DSi's remap
+// table 0x020CF904 also names 184 and 645, palettes the same in every theme): the themed ones are the same size and use the same frame tables, so they are copied over
 // the GBA's (gUnknown_0844DD74 + 0x4960, 0x1D780, 0x306E0). Theme 0 puts the GBA's back.
 static void lv_theme_sheets(int theme)
 {
-    static const u32 at[3] = { 0x4526D4, 0x46B4F4, 0x47E454 }, size[3] = { 101920, 77664, 67680 };
-    static u8 buf[101920], gba[101920 + 77664 + 67680];
+    static const u32 at[4] = { 0x4526D4, 0x46B4F4, 0x47E454, 0x49AC28 }, size[4] = { 101920, 77664, 67680, 8192 };
+    static u8 buf[101920], gba[101920 + 77664 + 67680 + 8192];
     static int saved, now;
     u32 i, o;
     if (theme == now)
         return;
-    for (i = o = 0; i < 3; o += size[i++]) {
+    for (i = o = 0; i < 4; o += size[i++]) {
         if (!saved) {
             // the GBA's first sheet is the DSi's normal one exactly: a check that the sheets are where expected
             if (!i && (lv_entry(20, 147, buf, sizeof buf) != size[0] || memcmp(buf, rom + at[0], size[0])))
                 die("DSi stage: Link's graphics aren't at %08x", 0x08000000 + at[0]);
             memcpy(gba + o, rom + at[i], size[i]);
         }
-        if (theme && lv_entry(20, (theme == 1 ? 640 : 648) + i, buf, sizeof buf) != size[i])
+        if (theme && lv_entry(20, i < 3 ? (theme == 1 ? 640 : 648) + i : theme == 1 ? 643 : 651, buf, sizeof buf) != size[i])
             die("fsae.app: themed sheet %u of the wrong size", i);
         memcpy(rom + at[i], theme ? buf : gba + o, size[i]);
     }
