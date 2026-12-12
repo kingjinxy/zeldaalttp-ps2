@@ -37354,3 +37354,115 @@ Yes, commit and push. When the lag happened, the Links were on the north-northea
 
 - tool `Bash`: S=/tmp/claude-1000/s/422438658205/scratchpad && cat >> "docs/Running Walkthrough.md" <<'E'  ## Step 137: an 8-player run of Realm stage 123 on the Switch (2026-
 
+- tool `Bash`: make compare 2>&1 | tail -1 && git add -u && git commit -q -m "Switch: tunics for players 5-8, DSi music in Realm stages, a log per session, fix the bomb crash 
+
+## Claude
+
+Committed and pushed to `switch-port` as 3508ff8. It includes the P5–P8 colours, DSi music in Realm stages, per-session logs, the bomb crash fix, and updates to the walkthrough and conversation log. `make compare` is OK, and `ps2-port` is unchanged.
+
+I added your note about the lag to the walkthrough. Several enemies close to the Links would fit the numbers, since both drawing and game logic rose in the worst window, though I haven't confirmed that's the cause.
+
+To pin it down, I'd recreate that spot on the PC with 8 players and measure where the time goes, then work on whichever part is largest. My scripted runs can't steer the Links to a particular place, so a PC run may only approximate it.
+
+## User
+
+Since we're still rendering mostly on the CPU, I would guess that it's likely the bottleneck. How much work would it be right now to move rendering to the GPU?
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2/tools/switch && grep -n "helper\|presenter\|present(\|scaling\|framebuffer\|sHalf\|deko\|EGL\|semaphoreWait(&sFree\|svcGe
+
+- tool `Bash`: sed -n 20,35p shared.h; grep -n "render()" boot.c shared.h; sed -n 28,60p nx.h; grep -n "CFLAGS\|LIBS\|-l[A-Za-z]" nro.sh build.sh | head
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2 && sed -n 745,775p tools/switch/boot.c; ls /opt/devkitpro/portlibs/switch/lib 2>/dev/null | grep -i "EGL\|GLES\|glad\|SDL
+
+## Claude
+
+Your guess is right that the CPU is the limit, but how much work it takes depends on which part moves to the GPU. I haven't written any of it, so these are estimates.
+
+The numbers in the worst window:
+
+| Work, per frame | Time | Where it runs |
+|---|---|---|
+| Drawing the eight GBA views | 9.9 ms | core 0, one view after another |
+| Game logic | 5.5 ms | core 0 |
+| Scaling and preparing the screen image | about 14 ms | cores 1 and 2, in parallel with core 0 |
+
+The lag comes from core 0, where drawing and game logic together nearly fill the 16.7 ms frame.
+
+| Option | Effort | What it gains |
+|---|---|---|
+| **A. GPU does only the final scaling** | about a day | Frees most of cores 1 and 2. On its own it shouldn't fix this lag. |
+| **B. A, then draw the views on cores 1 and 2** | 1–2 days more | Should take most of the 9.9 ms off core 0, which is what fixes the lag. |
+| **C. GPU does the GBA drawing itself** | weeks | Frees the most, but means rewriting the GBA graphics hardware as shaders. |
+
+I'd do A, then B, and skip C. Eight 240×160 views are small enough for three CPU cores.
+
+- **A:** the Switch's `deko3d` graphics library and its shader compiler are already installed here. It replaces our scaling code with textured rectangles and a small shader that keeps the same sharp look. I can only really test it on your Switch.
+- **B's main risk:** in the shared world, each player's graphics memory is swapped around between views. Drawing in parallel needs each view to have its own stable copy first. I haven't checked how much work that is, and it could push B past two days.
+
+Do you want me to start with A?
+
+## User
+
+Let's save this to the plan for now.
+
+- tool `Bash`: grep -n "^## \|^### \|Switch" "docs/Planning Doc.md" | tail -30
+
+- tool `Bash`: python3 - <<'E' p='docs/Planning Doc.md' s=open(p).read() a="## Open decisions" assert s.count(a)==1 s=s.replace(a,'''### Switch rendering performance (2026-12-
+
+## Claude
+
+I saved it to [Planning Doc.md](docs/Planning%20Doc.md) as "Switch rendering performance", marked as planned and not started. It records the lag numbers, options A and B with their rough effort, and that we're not planning to move the GBA drawing itself to the GPU.
+
+The note isn't committed yet.
+
+## User
+
+I want to do some more debugging later. Is it possible to have the Switch version create a recording of a playthrough that can later be replayed on PC to debug? Give me your plan
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2/tools/switch && grep -n "held\b\|->held\|\.held\|save_path\|nx_keys\|sOneWorld = \|sPlayers = \|sMapHeld\|port_keys" nx.h
+
+## Claude
+
+Yes, this should work. The Switch and PC builds run the same translated game code, and the PC build can already replay scripted button presses. So a recording only needs the starting conditions and each player's buttons every frame.
+
+**Plan**
+
+1. **Record on the Switch.** Each session writes `recordings/<date_time>/`, named to match its log. It holds:
+   - a header: player count, sound setting and a checksum of `port.gba`
+   - a copy of every player's save as it was at launch
+   - the button changes for all players, by frame number
+2. **Survive crashes.** Recording goes through the background writer the log uses, and the crash handler writes out whatever is still queued, so the last seconds before a crash aren't lost.
+3. **Check that the replay stays in step.** Every 10 seconds of play, the Switch records a checksum of the game's memory. The PC compares it during the replay and reports the first window that differs.
+4. **Replay on the PC.** A new `--replay FOLDER` option sets up the same players, saves and DSi stage select, then feeds in the buttons. It runs far faster than real time, and can take screenshots or dump memory at any frame.
+5. **Fetch over FTP.** When you have a session to debug, I download its recording and log, as I did today.
+
+**The main risk is drift.** If the PC and Switch differ anywhere, even slightly, the replay will wander off from what you saw. The likely places are sound processing (the PC normally runs with it off) and timing between players. The checksums in step 3 will show where it happens, and I can't tell how much fixing that will take until the first real recording.
+
+**Things to know**
+
+- A recording only replays on the build that made it, so I'd note the git commit and keep that build.
+- Recordings should be small, since only button changes are stored.
+- It records button presses, not video. You'd tell me roughly when the problem happened, and I'd take screenshots from the replay around then.
+
+I expect about half a day to build it, plus any drift fixing. I'd test it on the PC first by recording and replaying there, then you play one short session on the Switch to confirm it matches.
+
+Should I go ahead?
+
+## User
+
+For now, put it in the plan
+
+- tool `Bash`: cd /home/alex/Documents/zeldaalttp-ps2 && python3 - <<'E' p='docs/Planning Doc.md' s=open(p).read() a="## Open decisions" assert s.count(a)==1 s=s.replace(a,'''
+
+## Claude
+
+I added it to [Planning Doc.md](docs/Planning%20Doc.md) as "Recording on the Switch, replaying on the PC", marked as planned and not started.
+
+That note and the rendering one from earlier aren't committed yet.
+
+## User
+
+Commit
+
+- tool `Bash`: S=/tmp/claude-1000/s/422438658205/scratchpad && printf '\n## Step 138: two plans written down (2026-12-12)\n\n- Added to the planning doc, neither started: Swit
+

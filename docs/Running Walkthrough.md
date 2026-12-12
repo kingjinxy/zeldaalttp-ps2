@@ -2687,3 +2687,8 @@ kinds.
   9.9 ms and game 5.5 ms a frame there, against about 12 ms together when quiet.
 - The user's report: the Links were at the north-northeast end of the stage, facing several enemies. Not reproduced or
   profiled.
+
+## Step 138: two plans written down (2026-12-12)
+
+- Added to the planning doc, neither started: Switch rendering performance (GPU scaling, then drawing views on the
+  other cores), and recording on the Switch to replay on the PC.

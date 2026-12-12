@@ -471,6 +471,32 @@ Maps with more than 4 players (user, 2026-12-03): players 5-8 spawn in inaccessi
 come in fours from the room data; players 5-8 are put a tile right of player n-4 (walkthrough step 97). Their keys reach
 the game on the Switch host only; the PS2 port needs the same.
 
+### Switch rendering performance (2026-12-12; planned, not started)
+
+With 8 players in Realm stage 123 the worst 10-second window ran at 53.8 fps (walkthrough Step 137). Core 0 draws the
+eight views one after another (9.9 ms a frame) and runs the game (5.5 ms); cores 1 and 2 scale and prepare the screen
+image (about 14 ms) in parallel. Estimates, not measured:
+
+- [ ] A. GPU does only the final scaling (`deko3d` and `uam`, installed): textured rectangles with a sharp-bilinear
+      shader. About a day; only testable on the console. Frees most of cores 1 and 2; alone shouldn't fix the lag.
+- [ ] B. After A, draw the views on cores 1 and 2. 1-2 days more, possibly longer: each view needs a stable copy of its
+      graphics memory (the shared world swaps it between views; not checked). This is what should fix the lag.
+- Not planned: the GBA's drawing itself on the GPU (weeks).
+
+### Recording on the Switch, replaying on the PC (2026-12-12; planned, not started)
+
+For debugging. Both builds run the same translated code, and the PC host already replays scripted keys. About half a day,
+plus whatever drift needs.
+
+- [ ] Switch writes `recordings/<date_time>/` (named as its log): player count, sound setting and `port.gba` checksum;
+      every player's save as at launch; each player's key changes by frame.
+- [ ] Written through the log's writer thread, and flushed by the crash handler.
+- [ ] A checksum of game memory every 10 seconds, to find where a replay leaves the recording.
+- [ ] PC host `--replay FOLDER` (players, saves, DSi stage select, keys); screenshots and dumps at chosen frames.
+- [ ] Test PC against PC first, then one short Switch session.
+- Risk: drift between the builds (sound processing, which the PC host usually has off; timing between players). A
+  recording replays only on the build that made it: note the commit.
+
 ## Open decisions
 - Decided (2026-11-16): automatic Thumb-to-C translation for the not-yet-decompiled functions, so Phase 3
   starts now; decomp replaces it function by function.
