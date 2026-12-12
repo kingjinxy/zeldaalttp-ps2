@@ -29,12 +29,30 @@ static struct {
     double pos;
 } sStream;
 
+// A Realm of Memories stage turns "DSi music" on whatever the sound choice is (its songs exist only there); the choice
+// comes back with the next other stage, or at the stage select (dsi_follow).
+static int sStreamForced, sStreamHQ;
+static void dsi_stop_all(void);
+
+static void dsi_stream_unforce(void)
+{
+    if (!sStreamForced)
+        return;
+    sStreamForced = 0;
+    sDsi = 0, sHQ = sStreamHQ, sCgbMute = 0;
+    dsi_stop_all();
+}
+
 static void dsi_stage_stream(int stage)
 {
     // the DSi game's table by stage (ARM9 0x02103696, songs 491-497)
     static const char *const names[9] = { "tri_gnd", "yum_fie", "zelda_gnd", "tri_cas", "yum_dng", "zelda_gnd",
                                           "tri_gnd", "yum_tal", "zelda_und" };
     sStream.name = stage >= 123 && stage <= 131 ? names[stage - 123] : NULL;
+    if (!sStream.name)
+        dsi_stream_unforce();
+    else if (sSdat && !sDsi)  // sSdat: fsae.app's sound data was loaded
+        sStreamForced = 1, sStreamHQ = sHQ, sDsi = sHQ = 1;
 }
 
 struct DsiTrack {
@@ -565,6 +583,10 @@ static void dsi_follow(void)  // once a frame, with player 1's memory in place
 {
     static const u8 players[DSI_SLOTS] = { 1, 2, 30, 31 };
     int k;
+    if (sStreamForced && R8(0x03006D10) == 5) {  // back at the stage select
+        dsi_stream_unforce();
+        return;
+    }
     for (k = 0; k < DSI_SLOTS; k++) {
         u32 mp, head, status, now, n, song = 0;
         S = &sDsiSlot[k];

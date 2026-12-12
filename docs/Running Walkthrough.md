@@ -2626,3 +2626,64 @@ kinds.
 - `lv_theme_sheets` in `dsi_level.h` now swaps that sheet along with Link's three, and puts the GBA's back.
 - Checked on the PC: `make compare` OK; stage 124 loads and the sheet in ROM differs from the GBA's. The first screens show
   no difference (hearts, rupees and keys appear only as drops), so it isn't seen on screen yet. Not tested on the Switch.
+
+## Step 132: temporary tunic colours for players 5-8 (2026-12-12)
+
+- Before: players 5-8's Links used sprite palettes 11-14, which hold other sprites' colours (pink, tan, brown).
+- All 16 sprite palettes are in use, so the colours are applied at draw time. The vendored renderer
+  (`software-obj.c`) has a hook, `mgbaObjPalette`, unset on the PS2. The host's `link_palette` (`boot.c`) takes
+  16-colour sprites with palette 7 + f and tiles 32f..32f+31 (f = 4..7, more than 4 players) and returns Link 1's
+  live palette with tunic entries 3-5 and pale entry 7 replaced: orange, white, teal, pink.
+- Colours are temporary (user, 2026-12-12). Yellow was dropped: it blends into Link's hair and belt.
+- shortcut: the tunic follows fades to black through Link 1's white, not fades to white. HUD badges and arrows for
+  players 5-8 are unchanged.
+- State: seen in an 8-player PC run (all four colours, each in its own view). Not tested on the Switch.
+
+## Step 133: DSi music forced on in Realm of Memories stages (2026-12-12)
+
+- Reported: stages chosen on the stage select played the wrong music. The Switch log showed `sound GBA` throughout: the
+  recordings play only in "DSi music" mode, and the choice on the start menu goes back to GBA at every launch.
+- `dsi_stage_stream` (`dsi.h`) now turns DSi music on when a stage 123-131 is loaded, and puts the previous choice back
+  at the next other stage or at the stage select (user's choice, 2026-12-12).
+- Checked on the PC with the sound choice off: stage 125 started its recording (song 408, `zelda_gnd`). Going back to
+  the stage select wasn't reached. Not listened to, not tested on the Switch.
+
+## Step 134: a crash in Realm stage 123 with 8 players, not found yet (2026-12-12)
+
+- Atmosphere report 01797087919: a deliberate abort, `gstate_bad` from `sub_0805ED78` (type 6 object, two states at
+  0x081414F0) under `DoObjectEntity`, about a minute into stage 123. Its state-1 handler `sub_0805EE88` indexes tables
+  by the player's form; whether forms 4-7 matter here isn't known.
+- The log had no message: log lines are queued for a thread and `svcBreak` cut it off. `die` now writes the queue first.
+- Not reproduced on the PC: six 90,000-frame runs with `--dsi-level 123` and 8 players. A crash in a scripted run that
+  jumped from a running stage to the stage select (a spawner with a list pointer into graphics data) is probably the
+  script's doing: it didn't happen without the jump.
+
+## Step 135: a log per session on the Switch (2026-12-12)
+
+- `log.txt` was overwritten at every launch. Each session now writes `logs/YYYY-MM-DD_HH-MM-SS.txt` (console clock) in
+  the app folder. Old logs are never removed.
+- Built; not run on the Switch.
+
+## Step 136: the bomb crash: a function without its entry point (2026-12-12)
+
+- The new session log named it: `jump to 0805ee88 isn't an entry` (4 players, stage 123, a bomb from cut grass).
+- `sub_0805EE88` (state 1 of a tile-watching object) uses agbcc's far jump (`bl` within the function). The literal
+  pool after it decoded as instructions up to an invalid one, so the translator dropped the whole path from offset 0,
+  while the call table still listed offset 0.
+- `gstate2c.py` `flow` now ends a path quietly at bad data after a `bl` into the same function.
+- 17 other functions still have no entry 0 (08000B04, 08001110, 08001CD8, 08002EB4, 08003E80, 0800505C, 08006544,
+  08006732, 08006B12, 0800A550, 0800AA18, 0800AB54, 0800ABAA, 0800AD54, 0800AD86, 080B7C50, 0812CC58).
+- State: built for the Switch and the PC; the bomb case itself not replayed. PS2 build not rebuilt.
+- Looked at the 17 (same day): none is a Thumb function that is called at its start. Most are data labelled as
+  functions; 08001CD8, 08002EB4 and 080B7C50 are called at +0x28, +4 and +0x1C, which are table entries; 0812CC58 is
+  ARM code copied to IWRAM (and 08002EB4's start is a copy source). No change needed. The translator's 6 reported
+  failures (`report.txt`) weren't looked at.
+
+## Step 137: an 8-player run of Realm stage 123 on the Switch (2026-12-12)
+
+- Finished with no crash; the run moved to stage 126 with its own recording. Whether a bomb case like Step 136's came up
+  isn't known.
+- Lag: 60 fps except some windows, worst 53.8 fps with 69 late frames, about 10 minutes in; audio gaps with them. Drawing
+  9.9 ms and game 5.5 ms a frame there, against about 12 ms together when quiet.
+- The user's report: the Links were at the north-northeast end of the stage, facing several enemies. Not reproduced or
+  profiled.

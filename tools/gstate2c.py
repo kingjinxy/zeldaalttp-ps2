@@ -426,12 +426,12 @@ def translate(data, relocs, start, end, name, taken, gsnames, decls, swis, tag):
 def flow(data, relocs, start, end, work, ins, targets, entries, ext, rets):
     while work:
         o = start + work.pop()
-        after_call = False
+        after_call = far = False
         while start <= o < end and o not in ins:
             try:
                 d = decode(data, o, relocs)
             except Fail:
-                if after_call:  # a call that doesn't return (data follows it)
+                if after_call or far:  # a call that doesn't return (data follows it)
                     break
                 raise
             after_call = d["k"] == "bl"
@@ -453,6 +453,7 @@ def flow(data, relocs, start, end, work, ins, targets, entries, ext, rets):
                     break
             if k == "bl" and d["sym"] is None and start <= d["target"] < end:
                 # a call to a helper inside (or agbcc's far jump: then what follows may not decode)
+                far = True  # a literal pool may decode for a while before it fails
                 targets.add(d["target"] - start)
                 work.append(d["target"] - start)
             if k == "bl":

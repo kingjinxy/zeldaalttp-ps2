@@ -5,6 +5,9 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 #include "gba/renderers/software-private.h"
 
+// Port: the host may give a sprite its own 16 colours (tools/switch/boot.c: players 5-8's Links). Not set on the PS2.
+color_t* (*mgbaObjPalette)(color_t* objPalettes, uint16_t attr2);
+
 #define SPRITE_NORMAL_LOOP(DEPTH, TYPE) \
 	SPRITE_YBASE_ ## DEPTH(inY); \
 	unsigned tileData; \
@@ -276,7 +279,7 @@ int GBAVideoSoftwareRendererPreprocessSprite(struct GBAVideoSoftwareRenderer* re
 		}
 
 		if (!GBAObjAttributesAIs256Color(sprite->a)) {
-			palette = &palette[GBAObjAttributesCGetPalette(sprite->c) << 4];
+			palette = mgbaObjPalette ? mgbaObjPalette(palette, sprite->c) : &palette[GBAObjAttributesCGetPalette(sprite->c) << 4];
 			if (flags & FLAG_OBJWIN) {
 				SPRITE_TRANSFORMED_LOOP(16, OBJWIN);
 			} else if (mosaicH > 1) {
@@ -333,7 +336,7 @@ int GBAVideoSoftwareRendererPreprocessSprite(struct GBAVideoSoftwareRenderer* re
 			xOffset = -1;
 		}
 		if (!GBAObjAttributesAIs256Color(sprite->a)) {
-			palette = &palette[GBAObjAttributesCGetPalette(sprite->c) << 4];
+			palette = mgbaObjPalette ? mgbaObjPalette(palette, sprite->c) : &palette[GBAObjAttributesCGetPalette(sprite->c) << 4];
 			if (flags & FLAG_OBJWIN) {
 				SPRITE_NORMAL_LOOP(16, OBJWIN);
 			} else if (mosaicH > 1) {

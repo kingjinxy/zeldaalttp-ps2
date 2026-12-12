@@ -435,7 +435,7 @@ static int menu(void)  // the player count, 0: quit
         if (down & (HidNpadButton_A | HidNpadButton_Plus | HidNpadButton_Minus)) {
             consoleExit(NULL);
             if (!(chosen = choose_controllers()))
-                note = "The controller screen was closed or failed (see log.txt).";
+                note = "The controller screen was closed or failed (see the newest log in logs/).";
             consoleInit(NULL);
         }
         printf("\x1b[2J\x1b[3;3HFour Swords port"
@@ -451,7 +451,7 @@ static int menu(void)  // the player count, 0: quit
     return chosen;
 }
 
-// stderr goes to log.txt and, when started with nxlink -s, to the computer as well
+// stderr goes to logs/<date_time>.txt and, when started with nxlink -s, to the computer as well
 static int sLogFile = -1, sLogSocket = -1;
 
 // A card write can take tens of milliseconds, so lines are queued and a thread writes them; log_flush, also at exit,
@@ -501,7 +501,13 @@ static ssize_t log_write(struct _reent *r, void *fd, const char *p, size_t n)
 static void log_open(void)
 {
     static const devoptab_t dev = { .name = "log", .write_r = log_write };
-    sLogFile = open(DIR_ "log.txt", O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    {  // one file a session, named by the console's clock
+        char path[96];
+        time_t t = time(NULL);
+        mkdir(DIR_ "logs", 0777);
+        strftime(path, sizeof path, DIR_ "logs/%Y-%m-%d_%H-%M-%S.txt", localtime(&t));
+        sLogFile = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    }
     if (__nxlink_host.s_addr && R_SUCCEEDED(socketInitializeDefault()))
         sLogSocket = nxlinkConnectToHost(false, false);
     semaphoreInit(&sLogGo, 0);

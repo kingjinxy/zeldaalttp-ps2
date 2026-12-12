@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sys/stat.h>
 #ifndef __SWITCH__
 #include <ucontext.h>
 #endif
@@ -59,6 +60,10 @@ static int sPlayers = 1, sGames = 1, sOneWorld, sPeek = -1, sShared, sHolder;
 static u32 sFrame, sFrames, sWild;
 static double sRenderTime, sGameTime, sStart;
 
+#ifdef __SWITCH__
+static void log_flush(void);  // nx.h: the log is written by a thread, which the abort would cut off
+#endif
+
 static void die(const char *fmt, u32 v)
 {
     fprintf(stderr, "frame %u: ", sFrame);
@@ -66,6 +71,7 @@ static void die(const char *fmt, u32 v)
     fprintf(stderr, " (r0 %08x lr %08x sp %08x)\n", gCpu.r[0], gCpu.r[14], gCpu.r[13]);
 #ifdef __SWITCH__
     fflush(stderr);
+    log_flush();
     svcBreak(BreakReason_Panic, 0, 0);  // shortcut: from a game thread no screen of its own; the log has the reason
 #endif
     exit(1);
@@ -447,6 +453,32 @@ static void hblank_dma(struct GBAVideoRenderer *r, int y)  // as video.c
                 r->writeVideoRegister(r, o, v);
         }
     }
+}
+
+// Players 5-8's Links: the game gives player f palette 7 + f, but 11-14 hold other sprites' colours. Their own tiles
+// (32 from 32 * f) with that palette get Link 1's live palette with another tunic (entries 3-5 dark to light, 7 pale).
+// shortcut: temporary colours (orange, white, teal, pink); they follow fades to black by Link 1's white, not to white
+extern color_t *(*mgbaObjPalette)(color_t *objPalettes, uint16_t attr2);
+
+static color_t *link_palette(color_t *p, uint16_t attr2)
+{
+    static const u32 tunic[4][4] = {  // 0xRRGGBB
+        { 0x7b3110, 0xd6640c, 0xffac31, 0xffd5a0 }, { 0x6b7488, 0xb4bdcd, 0xffffff, 0xe6eeff },
+        { 0x106a6a, 0x20b4a4, 0x62ffee, 0xc5fff6 }, { 0x94295a, 0xe6529c, 0xffa4d5, 0xffd5e8 },
+    };
+    static color_t own[16];
+    int line = attr2 >> 12, f = line - 7, i, sh;
+    if (sPlayers <= 4 || f < 4 || f > 7 || (attr2 & 1023) >> 5 != f)
+        return p + 16 * line;
+    memcpy(own, p + 16 * 7, sizeof own);
+    for (i = 0; i < 4; i++) {
+        u32 c = tunic[f - 4][i], white = own[14], out = 0;
+        c = mColorFrom555((c >> 19 & 31) | (c >> 11 & 31) << 5 | (c >> 3 & 31) << 10);
+        for (sh = 0; sh < 32; sh += 8)
+            out |= ((c >> sh & 255) * (white >> sh & 255) / 255) << sh;
+        own[i < 3 ? 3 + i : 7] = out;
+    }
+    return own;
 }
 
 static void render(void)
@@ -1032,6 +1064,7 @@ int main(int argc, char **argv)
         G->renderer.outputBuffer = G->pixels;
         G->renderer.outputBufferStride = 256;
         G->renderer.d.palette = (uint16_t *)pal;
+        mgbaObjPalette = link_palette;
 #pragma push_macro("vram")  // the renderer's own members of these names
 #pragma push_macro("oam")
 #undef vram
