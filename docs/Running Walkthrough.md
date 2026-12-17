@@ -2692,3 +2692,13 @@ kinds.
 
 - Added to the planning doc, neither started: Switch rendering performance (GPU scaling, then drawing views on the
   other cores), and recording on the Switch to replay on the PC.
+
+## Step 139: item icons shared between players (2026-12-16)
+
+- Reported from play on the Switch: HUD item icons not updating, sometimes in the wrong colour.
+- Cause: the HUD (`sub_0802CFBC`) keeps the loaded item and the icon's palette number per player, but copies the icon's
+  128 bytes to OBJ VRAM 0x06015D00, which wasn't in the per-player overlay. Every view drew the last upload, in its own
+  colour, and no player's HUD loaded theirs again. The overlay map came from dumps where everyone held the shield.
+- Fix: the range added to `overlay_ranges.py` and, by hand, to the generated `overlay_ranges.h` (shared with the PS2).
+- Checked on the PC: items poked to 1-4 gave four swords before and sword, boomerang, bow, bomb after; 8 players with
+  items 1-8 right (5 has no icon). Not tested on the Switch or the PS2.

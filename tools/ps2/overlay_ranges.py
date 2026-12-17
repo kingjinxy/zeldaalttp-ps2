@@ -39,6 +39,7 @@ FIXED = [
     (0x54C00, 0x54C40, "VRAM 0x06004C00: per-player tile"),
     (0x55000, 0x55040, "VRAM 0x06005000: per-player tile"),
     (0x5C000, 0x60000, "VRAM 0x0600C000-0x0600FFFF: background maps"),
+    (0x65D00, 0x65D80, "VRAM 0x06015D00: the HUD's equipped-item icon, loaded when the player's item changes"),
     (0x70000, 0x70400, "OAM"),
 ]
 

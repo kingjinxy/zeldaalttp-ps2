@@ -497,6 +497,25 @@ plus whatever drift needs.
 - Risk: drift between the builds (sound processing, which the PC host usually has off; timing between players). A
   recording replays only on the build that made it: note the commit.
 
+### Suspected shared-world bugs (2026-12-16; from reading the code, none reproduced)
+
+After the shared item icon (walkthrough Step 139). Roughly most likely first.
+
+- [ ] A message or prompt triggered by another player shows on player 1's screen: requests are per player, and some
+      callers of `sub_0800D67C` / `sub_0800D6A4` aren't wrapped in `AS_PLAYER` (e.g. `fs_game.c` 4382, 7144, 14722).
+      Try: player 3 reads a sign.
+- [ ] Enemies frozen, not spawning or popping in while player 1 is far away: the world runs from player 1's view and the
+      game makes on-screen checks. Try: player 1 at one end, the others fighting at the other.
+- [ ] Wrong or garbled enemy and object graphics when players split up: the dynamic sprite tile slots
+      (`sub_0802BFC4`, `sub_0802C12C`) are shared and sized for one screen. Try: everyone in a different area.
+- [ ] A colour effect hitting every screen or the wrong one: sprite palettes are shared. Possibly related to the Vaati
+      boss corruption. Try: two players open a menu or take damage at once.
+- [ ] Things that work for players 1-4 and not 5-8: items hitting and being hit (`boot.c`'s shortcut), results screens,
+      rupee splits. Try: player 6 or 7 uses each item on enemies.
+- [ ] Other HUD or menu elements showing another player's version: the overlay map came from a few recorded scenes.
+- [ ] A PC host check that flags shared memory two views write differently in the same frame, to list bugs of the icon
+      kind in one run (about an hour; wouldn't catch the camera ones).
+
 ## Open decisions
 - Decided (2026-11-16): automatic Thumb-to-C translation for the not-yet-decompiled functions, so Phase 3
   starts now; decomp replaces it function by function.

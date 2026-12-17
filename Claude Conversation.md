@@ -37466,3 +37466,168 @@ Commit
 
 - tool `Bash`: S=/tmp/claude-1000/s/422438658205/scratchpad && printf '\n## Step 138: two plans written down (2026-12-12)\n\n- Added to the planning doc, neither started: Swit
 
+## Claude
+
+I committed it to `switch-port` as 0a94926. It holds both plan notes, plus a short walkthrough entry and the updated conversation log.
+
+I haven't pushed it. Should I push `switch-port`?
+
+## User
+
+Yes
+
+- tool `Bash`: git push -q origin switch-port 2>&1 | tail -2; git status -sb | head -3
+
+## Claude
+
+I pushed `switch-port` to GitHub, so it's now up to date with 0a94926.
+
+## User
+
+Check my Switch for logs from the most recent play sessions (last Saturday)
+
+- tool `Bash`: cd /tmp/claude-1000/s/422438658205/scratchpad && mkdir -p swlogs && U=ftp://SWITCH_IP:5000/switch/fourswords/logs/; for n in $(curl -sS -m 30 --list-only $U
+
+## Claude
+
+I found three sessions from Saturday evening that we hadn't looked at. **None of them crashed**: there are no error lines and no new crash reports since the bomb crash that morning.
+
+| Session | Players | Length | What you played | Performance |
+|---|---|---|---|---|
+| 8:35 pm | 5 | about 27 min | Several GBA stages, then about 3 min of Realm stage 125 (NES) | 8 late frames, lowest 59.8 fps |
+| 9:04 pm | 4 | under 2 min | Realm stage 124 (Link's Awakening); the log ends mid-stage | 1 late frame, lowest 59.8 fps |
+| 9:09 pm | 4 | about 31 min | A full Realm run: stage 123 (6½ min), 126 (4½ min), then 129 (15 min) | 11 late frames, lowest 56.9 fps in one window |
+
+- **Bomb fix:** it held for over an hour of play, including stage 123, where it used to crash. The logs don't show whether a bomb went off on one of those tiles.
+- **Realm music:** every Realm stage loaded its own recording, including all three in the 9:09 run.
+- **Lag:** much lighter than the 8-player session that morning, which had 268 late frames and dropped to 53.8 fps. That fits the lag scaling with player count, though the stages and fights differed too.
+- **Docking:** the screen switched to 720p and back to 1080p during the 9:09 session with no errors.
+
+Did you notice anything wrong in these sessions that wouldn't show up in a log, like graphics or music problems?
+
+## User
+
+Yes, several times we experienced the bug where players' item icons don't update and sometimes show the wrong color
+
+## Claude
+
+That sounds like a shared-world bug: the game logic runs once, but each player has their own screen graphics, so an update can land on the wrong player's screen. Let me see if the code bears that out.
+
+- tool `Bash`: grep -n -i "HUD\|item icon" "docs/Running Walkthrough.md" | cut -c1-260 | tail -40; echo ----; sed -n 33,250p tools/switch/shared.h; grep -n -i "hud" src/fs_gam
+
+- tool `Bash`: sed -n 1372,1395p "docs/Running Walkthrough.md"; sed -n 9875,9975p src/fs_game.c; grep -n "AS_PLAYER" include/*.h src/*.c | head -40
+
+- tool `Bash`: grep -n "55A08\|55a08" tools/switch/portrom.py tools/switch/rom2c.py; grep -n "0x0202D0D0\|gUnknown_0202D0D0" src/*.c include/*.h linker* ldscript.txt sym*.txt 
+
+- tool `Bash`: for f in 0802CD3C 0802C3E0 0802C940; do echo "=== $f"; grep -rl "sub_$f" asm/non_matching 2>/dev/null | head -5; grep -n "^[a-z].*sub_$f(.*)$" -A70 src/*.c; [ -
+
+- tool `Bash`: grep -rn "sub_0802C974\|sub_0802C9B8\|sub_0802D514\|sub_0802CF20\|sub_0802CFBC\|sub_0802D1E8" src/*.c asm/non_matching --include=*.c --include=*.inc | grep -v "
+
+- tool `Bash`: for f in 0802D7E8 0802D820 0802D858 0802D8C0 0800BD14 080009EC; do echo "=== $f"; awk "/^[a-z].*sub_$f\(.*\)\$/{p=1} p{print} p&&/^}/{exit}" src/*.c; done; grep
+
+- tool `Bash`: grep -n "overlay_ranges" tools/switch/*.h tools/switch/*.c tools/switch/*.py | head -5; python3 - <<'E' import re s=open('src/ps2/overlay_ranges.h').read() body
+
+- tool `Bash`: S=/tmp/claude-1000/s/422438658205/scratchpad && cp tools/switch/boot.c $S/boot.c.clean && python3 - <<'E' p='tools/switch/boot.c'; s=open(p).read() a="    if (w
+
+- tool `Read`: /tmp/claude-1000/s/422438658205/scratchpad/icon/before.png
+
+- tool `Bash`: grep -rn "6004C00\|0x06005000\|0x54C00\|54C00" tools/ps2/overlay_ranges.py src/ps2/overlay_ranges.h | head; grep -n "0x54C\|0x55\|0x65" src/ps2/overlay_ranges.h
+
+- tool `Bash`: python3 - <<'E' import re p='tools/ps2/overlay_ranges.py'; s=open(p).read() a='    (0x5C000, 0x60000, "VRAM 0x0600C000-0x0600FFFF: background maps"),\n' assert 
+
+- tool `Read`: /tmp/claude-1000/s/422438658205/scratchpad/icon/after.png
+
+## Claude
+
+That's the fix: sword, boomerang, bow and bomb, each correct. Checking it with 8 players too, then doing the Switch build.
+
+- tool `Bash`: S=/tmp/claude-1000/s/422438658205/scratchpad; ITEM=1 ./build/host/code/boot build/host/port/port.gba 20110 --players 8 --one-world 1 --inputs0 build/ps2/replay_
+
+- tool `Read`: /tmp/claude-1000/s/422438658205/scratchpad/icon/after8.png
+
+## Claude
+
+Seven are right. Player 5's is blank, which could be an unused item number or could be a player 5 bug, so I'm swapping the items around to tell which.
+
+- tool `Bash`: S=/tmp/claude-1000/s/422438658205/scratchpad; sed -i 's|0x1C, q + 1);|0x1C, (q + 4) % 8 + 1);|' tools/switch/boot.c && tools/switch/boot.sh build/host/code 2>&1
+
+- tool `Read`: /tmp/claude-1000/s/422438658205/scratchpad/icon/after8b.png
+
+## Claude
+
+All eight are right. Item 5 is blank on whoever has it, including player 1, so it's just a number with no icon.
+
+- tool `Bash`: S=/tmp/claude-1000/s/422438658205/scratchpad; cp $S/boot.c.clean tools/switch/boot.c && touch tools/switch/boot.c && tools/switch/boot.sh build/host/code 2>&1 |
+
+- tool `SendUserFile`: 
+
+## Claude
+
+I found and fixed the item icon bug. The screenshot shows four players holding a sword, boomerang, bow and bomb, before and after.
+
+**Cause:** each player's HUD tracks their own item and its color, but the icon's picture was stored in one spot in video memory shared by all players. So everyone saw whichever icon was loaded last, tinted with their own item's color. It also never corrected itself, because each HUD thought its icon was already loaded.
+
+**Fix:** that spot is now per player. It's a one-line addition to [overlay_ranges.h](src/ps2/overlay_ranges.h), and the same line in the script that generates it.
+
+**Testing:** I reproduced it on the PC, then confirmed the fix with 4 players and with 8. I haven't tested it on the Switch yet. The PS2 port uses the same file, so it should get the fix once this is merged there, but I haven't tested that either.
+
+The new build is ready, and nothing is committed.
+
+Should I copy the new `fourswords.nro` and `port.gba` to the Switch over FTP?
+
+## User
+
+What other things might be wrong with the shared world?
+
+## Claude
+
+I know a few from the code and our history, but I'd like to check before answering from memory. Looking at the open items and at other places that do what the icon code did.
+
+- tool `Bash`: grep -n "shortcut" tools/switch/shared.h tools/switch/boot.c | cut -c1-300; echo ---; sed -n '/^## Phase 5/,/^## Medium priority/p;/^## Medium priority/,/^## Op
+
+- tool `Bash`: for l in 1365,1392 5400,5422 6470,6495; do echo "=== file_select.c $l"; sed -n ${l}p src/file_select.c; done; echo "=== fs_game 7515"; sed -n 7515,7538p src/fs_
+
+## Claude
+
+Probably several. Most bugs here will be one of three kinds: something that should be per player is shared (the icon bug), something that should reach a specific player lands on player 1, or game logic assumes player 1's camera is the only one.
+
+These are from reading the code. I haven't reproduced any of them.
+
+| What you might see | Why | How likely |
+|---|---|---|
+| **A message or prompt shows on player 1's screen when someone else triggered it** | Message requests are per player. Some places in the code switch to the right player before posting one, but at least three don't, so theirs would go to player 1. | High |
+| **Enemies frozen, not spawning or popping in when player 1 is far away** | The world's logic runs from player 1's point of view, and the game does "is this on screen?" checks. | Medium to high |
+| **Wrong or garbled enemy and object graphics when players split up** | Sprite graphics are loaded into a shared pool of slots sized for one screen's worth of objects. Eight spread-out players can need far more. | Medium |
+| **A color effect hitting everyone's screen, or the wrong one** | Sprite palettes are shared. Any flash, fade or menu that recolors sprites for one player would recolor them for all. This might be related to the Vaati boss corruption from a while back. | Medium |
+| **Something works for players 1–4 and not 5–8** | The game was written for four. We've widened what we found, and one known shortcut remains: items used by 5–8 may not hit or get hit properly. Results screens and rupee splits are other suspects. | Medium |
+| **Another HUD or menu element showing someone else's version** | The list of per-player memory was built by comparing a few recorded scenes. The icon was missed because everyone held a shield in them, and other things could have been missed the same way. | Medium |
+
+**Things to try when you next play**, since each takes a minute:
+1. Have player 3 read a sign or trigger a message, and see whose screen it appears on.
+2. Park player 1 at one end of a stage and have the others go fight at the other end.
+3. Split everyone into different areas with different enemies.
+4. Have player 6 or 7 hit enemies with each item.
+5. Have two players open a menu or take damage at the same moment.
+
+**What I'd do on my side** is stop waiting for these to show up one by one. I can add a check to the PC build that flags any shared memory that two players' screens try to write differently in the same frame. That's the exact signature of the icon bug, so it would list the others like it in one run. It wouldn't catch the camera ones. I think it's an hour or so.
+
+Want me to build that, or add these to the plan?
+
+## User
+
+Add these to the plan
+
+- tool `Bash`: python3 - <<'E' p='docs/Planning Doc.md' s=open(p).read() a="## Open decisions" assert s.count(a)==1 s=s.replace(a,'''### Suspected shared-world bugs (2026-12-1
+
+## Claude
+
+I added them to [Planning Doc.md](docs/Planning%20Doc.md) as "Suspected shared-world bugs": the six possible bugs, each with a way to test it, plus the automated check for finding more like the icon bug. They're marked as not reproduced.
+
+This note and the icon fix aren't committed yet, and the fix isn't on your Switch.
+
+## User
+
+Commit and push, then copy the new build to my Switch
+
+- tool `Bash`: S=/tmp/claude-1000/s/422438658205/scratchpad && (cd ~/.claude/projects/-home-alex-Documents-zeldaalttp-ps2 && cat $(ls -tr *.jsonl)) > $S/all.jsonl && python3 t
+
